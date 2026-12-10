@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOWORK: 'off'
+  GOTOOLCHAIN: local
+
+jobs:
+  validar:
+    name: Testes Go e build Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.14'
+      - name: Instalar FFmpeg para os testes de mídia
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+      - name: Executar testes
+        run: go test -mod=readonly -count=1 ./...
+      - name: Detectar corridas
+        run: go test -mod=readonly -count=1 -race ./...
+      - name: Executar go vet
+        run: go vet -mod=readonly ./...
+      - name: Verificar arquitetura e contrato OpenAPI
+        run: |
+          bash scripts/check_arch.sh
+          go generate ./internal/infra/api/openapi
+          git status --short -- internal/infra/api/openapi
+          test -z "$(git status --porcelain -- internal/infra/api/openapi)"
+      - name: Construir imagem do serviço
+        run: docker build --target runtime --tag vms-gateway:ci .
