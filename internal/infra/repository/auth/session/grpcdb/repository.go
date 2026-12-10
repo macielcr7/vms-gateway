@@ -1,0 +1,111 @@
+package grpcdb
+
+import (
+	"context"
+	"time"
+
+	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
+	"github.com/macielcr7/vms-gateway/internal/domain/entity/iam/session"
+	grpcdbshared "github.com/macielcr7/vms-gateway/internal/infra/repository/shared/grpcdb"
+	authpb "github.com/macielcr7/vms-proto-go/gen/database/auth"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+type Repository struct {
+	client *grpcdbshared.Client
+}
+
+func New(client *grpcdbshared.Client) *Repository {
+	return &Repository{client: client}
+}
+
+func (r *Repository) CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error) {
+	resp, err := r.client.Auth.CreateSession(ctx, &authpb.CreateSessionRequest{
+		Context:          grpcdbshared.ToCommonRequestContext(rctx),
+		UserId:           userID,
+		RefreshTokenHash: refreshTokenHash,
+		ExpiresAt:        timestamppb.New(expiresAt.UTC()),
+		IpAddress:        ipAddress,
+		UserAgent:        userAgent,
+	})
+	if err != nil {
+		return 0, grpcdbshared.MapGRPCError(err)
+	}
+	return resp.GetSessionId(), nil
+}
+
+func (r *Repository) GetSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (session.Session, error) {
+	resp, err := r.client.Auth.GetSessionById(ctx, &authpb.GetSessionByIdRequest{
+		Context:   grpcdbshared.ToCommonRequestContext(rctx),
+		SessionId: sessionID,
+	})
+	if err != nil {
+		return session.Session{}, grpcdbshared.MapGRPCError(err)
+	}
+	exp := time.Time{}
+	if resp.GetExpiresAt() != nil {
+		exp = resp.ExpiresAt.AsTime().UTC()
+	}
+	return session.Session{
+		SessionID:     resp.GetSessionId(),
+		UserID:        resp.GetUserId(),
+		RoleID:        resp.GetRoleId(),
+		CondominiumID: resp.GetCondominiumId(),
+		IsActive:      resp.GetIsActive(),
+		ExpiresAt:     exp,
+	}, nil
+}
+
+func (r *Repository) GetSessionByRefreshTokenHash(ctx context.Context, rctx requestcontext.RequestContext, refreshTokenHash string) (session.Session, error) {
+	resp, err := r.client.Auth.GetSessionByRefreshTokenHash(ctx, &authpb.GetSessionByRefreshTokenHashRequest{
+		Context:          grpcdbshared.ToCommonRequestContext(rctx),
+		RefreshTokenHash: refreshTokenHash,
+	})
+	if err != nil {
+		return session.Session{}, grpcdbshared.MapGRPCError(err)
+	}
+	exp := time.Time{}
+	if resp.GetExpiresAt() != nil {
+		exp = resp.ExpiresAt.AsTime().UTC()
+	}
+	return session.Session{
+		SessionID:     resp.GetSessionId(),
+		UserID:        resp.GetUserId(),
+		RoleID:        resp.GetRoleId(),
+		CondominiumID: resp.GetCondominiumId(),
+		IsActive:      resp.GetIsActive(),
+		ExpiresAt:     exp,
+	}, nil
+}
+
+func (r *Repository) RotateSessionRefreshToken(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, refreshTokenHash string, expiresAt time.Time) error {
+	_, err := r.client.Auth.RotateSessionRefreshToken(ctx, &authpb.RotateSessionRefreshTokenRequest{
+		Context:          grpcdbshared.ToCommonRequestContext(rctx),
+		SessionId:        sessionID,
+		RefreshTokenHash: refreshTokenHash,
+		ExpiresAt:        timestamppb.New(expiresAt.UTC()),
+	})
+	return grpcdbshared.MapGRPCError(err)
+}
+
+func (r *Repository) LogoutSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (bool, error) {
+	resp, err := r.client.Auth.LogoutSession(ctx, &authpb.LogoutSessionRequest{
+		Context:   grpcdbshared.ToCommonRequestContext(rctx),
+		SessionId: sessionID,
+	})
+	if err != nil {
+		return false, grpcdbshared.MapGRPCError(err)
+	}
+	return resp.GetLoggedOut(), nil
+}
+
+func (r *Repository) LogoutUserSessions(ctx context.Context, rctx requestcontext.RequestContext, userID uint64) (uint64, error) {
+	resp, err := r.client.Auth.LogoutUserSessions(ctx, &authpb.LogoutUserSessionsRequest{
+		Context: grpcdbshared.ToCommonRequestContext(rctx),
+		UserId:  userID,
+	})
+	if err != nil {
+		return 0, grpcdbshared.MapGRPCError(err)
+	}
+	return resp.GetAffected(), nil
+}

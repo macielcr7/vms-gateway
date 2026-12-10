@@ -1,0 +1,197 @@
+package vmsops
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/camera"
+	"github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/dvr"
+	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
+	livestreamsessionentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/live_stream_session"
+	"github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
+	livestreamsessionrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/live_stream_session"
+)
+
+type desiredLiveDvrsRepoStub struct {
+	listPageByNumber map[uint32][]dvr.Dvr
+	listMetaByNumber map[uint32]pagination.Meta
+	runtimeByDvrID   map[uint64]dvr.Dvr
+}
+
+func (s desiredLiveDvrsRepoStub) ListDvrs(_ context.Context, _ requestcontext.RequestContext, p pagination.Pagination, _ dvr.DvrStatus, _ string) ([]dvr.Dvr, pagination.Meta, error) {
+	return s.listPageByNumber[p.Page], s.listMetaByNumber[p.Page], nil
+}
+
+func (s desiredLiveDvrsRepoStub) GetDvr(context.Context, requestcontext.RequestContext, uint64) (dvr.Dvr, error) {
+	panic("not used")
+}
+
+func (s desiredLiveDvrsRepoStub) CreateDvr(context.Context, requestcontext.RequestContext, dvr.Dvr, string) (dvr.Dvr, error) {
+	panic("not used")
+}
+
+func (s desiredLiveDvrsRepoStub) UpdateDvr(context.Context, requestcontext.RequestContext, uint64, dvr.DvrPatch) (dvr.Dvr, error) {
+	panic("not used")
+}
+
+func (s desiredLiveDvrsRepoStub) DeleteDvr(context.Context, requestcontext.RequestContext, uint64) (bool, error) {
+	panic("not used")
+}
+
+func (s desiredLiveDvrsRepoStub) GetDvrRuntime(_ context.Context, _ requestcontext.RequestContext, dvrID uint64) (dvr.Dvr, error) {
+	return s.runtimeByDvrID[dvrID], nil
+}
+
+type desiredLiveCamerasRepoStub struct {
+	camerasByDvrID map[uint64][]camera.Camera
+}
+
+func (s desiredLiveCamerasRepoStub) ListCameras(context.Context, requestcontext.RequestContext, pagination.Pagination, uint64, camera.CameraStatus, uint32) ([]camera.Camera, pagination.Meta, error) {
+	panic("not used")
+}
+
+func (s desiredLiveCamerasRepoStub) GetCamera(context.Context, requestcontext.RequestContext, uint64) (camera.Camera, error) {
+	panic("not used")
+}
+
+func (s desiredLiveCamerasRepoStub) CreateCamera(context.Context, requestcontext.RequestContext, camera.Camera) (camera.Camera, error) {
+	panic("not used")
+}
+
+func (s desiredLiveCamerasRepoStub) UpdateCamera(context.Context, requestcontext.RequestContext, uint64, camera.CameraPatch) (camera.Camera, error) {
+	panic("not used")
+}
+
+func (s desiredLiveCamerasRepoStub) DeleteCamera(context.Context, requestcontext.RequestContext, uint64) (bool, error) {
+	panic("not used")
+}
+
+func (s desiredLiveCamerasRepoStub) ListCamerasByDvr(_ context.Context, _ requestcontext.RequestContext, dvrID uint64) ([]camera.Camera, error) {
+	return s.camerasByDvrID[dvrID], nil
+}
+
+type desiredLiveSessionsRepoStub struct {
+	countByCameraID    map[uint64]uint32
+	sessionsByCameraID map[uint64][]livestreamsessionentity.LiveStreamSession
+}
+
+func (s desiredLiveSessionsRepoStub) CreateLiveStreamSession(context.Context, requestcontext.RequestContext, uint64, uint64, uint64, string, uint32) (livestreamsessionentity.LiveStreamSession, error) {
+	panic("not used")
+}
+
+func (s desiredLiveSessionsRepoStub) ListLiveStreamSessions(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, filter livestreamsessionrepo.ListFilter) ([]livestreamsessionentity.LiveStreamSession, pagination.Meta, error) {
+	return s.sessionsByCameraID[filter.CameraID], pagination.Meta{}, nil
+}
+
+func (s desiredLiveSessionsRepoStub) GetLiveStreamSession(context.Context, requestcontext.RequestContext, uint64) (livestreamsessionentity.LiveStreamSession, error) {
+	panic("not used")
+}
+
+func (s desiredLiveSessionsRepoStub) RenewLiveStreamSession(context.Context, requestcontext.RequestContext, uint64, *string, uint32) (livestreamsessionentity.LiveStreamSession, error) {
+	panic("not used")
+}
+
+func (s desiredLiveSessionsRepoStub) UpdateLiveStreamSessionStreamState(context.Context, requestcontext.RequestContext, uint64, livestreamsessionrepo.StreamStatePatch) (livestreamsessionentity.LiveStreamSession, error) {
+	panic("not used")
+}
+
+func (s desiredLiveSessionsRepoStub) DeleteLiveStreamSession(context.Context, requestcontext.RequestContext, uint64) (livestreamsessionentity.DeleteResult, error) {
+	panic("not used")
+}
+
+func (s desiredLiveSessionsRepoStub) CountActiveLiveStreamSessionsByCamera(_ context.Context, _ requestcontext.RequestContext, cameraID uint64) (uint32, error) {
+	return s.countByCameraID[cameraID], nil
+}
+
+func (s desiredLiveSessionsRepoStub) ListExpiredLiveStreamSessions(context.Context, requestcontext.RequestContext, uint32) ([]livestreamsessionentity.LiveStreamSession, error) {
+	panic("not used")
+}
+
+func TestListDesiredLiveDvrs_FiltersAndSortsDesiredCameras(t *testing.T) {
+	u := Usecase{
+		Dvrs: desiredLiveDvrsRepoStub{
+			listPageByNumber: map[uint32][]dvr.Dvr{
+				1: {
+					{ID: 2, Status: dvr.DvrStatusActive},
+					{ID: 1, Status: dvr.DvrStatusActive},
+					{ID: 3, Status: dvr.DvrStatusOffline},
+				},
+			},
+			listMetaByNumber: map[uint32]pagination.Meta{
+				1: {Page: 1, PerPage: 100, Total: 3},
+			},
+			runtimeByDvrID: map[uint64]dvr.Dvr{
+				1: {ID: 1, IPAddress: "10.0.0.1", Port: 37777, Username: "u1", Password: "p1", Manufacturer: "dahua"},
+				2: {ID: 2, IPAddress: "10.0.0.2", Port: 37777, Username: "u2", Password: "p2", Manufacturer: "dahua"},
+			},
+		},
+		Cameras: desiredLiveCamerasRepoStub{
+			camerasByDvrID: map[uint64][]camera.Camera{
+				1: {
+					{ID: 11, DvrID: 1, Channel: 2, StreamType: camera.StreamTypeSub, Status: camera.CameraStatusActive, StreamingEnabled: true, ContinuousStreamEnabled: false},
+					{ID: 10, DvrID: 1, Channel: 1, StreamType: camera.StreamTypeMain, Status: camera.CameraStatusActive, StreamingEnabled: true, ContinuousStreamEnabled: true},
+					{ID: 12, DvrID: 1, Channel: 3, StreamType: camera.StreamTypeMain, Status: camera.CameraStatusInactive, StreamingEnabled: true, ContinuousStreamEnabled: true},
+				},
+				2: {
+					{ID: 20, DvrID: 2, Channel: 1, StreamType: camera.StreamTypeMain, Status: camera.CameraStatusError, StreamingEnabled: true, ContinuousStreamEnabled: false},
+					{ID: 21, DvrID: 2, Channel: 2, StreamType: camera.StreamTypeMain, Status: camera.CameraStatusActive, StreamingEnabled: false, ContinuousStreamEnabled: true},
+				},
+			},
+		},
+		LiveStreamSessions: desiredLiveSessionsRepoStub{
+			countByCameraID: map[uint64]uint32{
+				11: 3,
+				20: 1,
+			},
+			sessionsByCameraID: map[uint64][]livestreamsessionentity.LiveStreamSession{
+				20: {
+					{ID: 99, DvrID: 2, CameraID: 20, EffectiveStreamType: camera.StreamTypeSub},
+				},
+			},
+		},
+		GlobalTimeout: time.Second,
+	}
+
+	out, err := u.ListDesiredLiveDvrs(context.Background(), requestcontext.RequestContext{})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if len(out) != 2 {
+		t.Fatalf("len(out)=%d want 2", len(out))
+	}
+	if out[0].Dvr.ID != 1 || out[1].Dvr.ID != 2 {
+		t.Fatalf("unexpected dvr ordering: %+v", []uint64{out[0].Dvr.ID, out[1].Dvr.ID})
+	}
+
+	first := out[0].Cameras
+	if len(first) != 2 {
+		t.Fatalf("len(first)=%d want 2", len(first))
+	}
+	if first[0].CameraID != 11 || first[0].ActiveLiveSessionCount != 3 {
+		t.Fatalf("first[0]=%+v", first[0])
+	}
+	if first[0].ContinuousStreamEnabled {
+		t.Fatalf("first[0] should be viewer-driven only")
+	}
+	if first[0].StreamType != 2 {
+		t.Fatalf("first[0].stream_type=%d want 2", first[0].StreamType)
+	}
+	if first[1].CameraID != 10 || !first[1].ContinuousStreamEnabled {
+		t.Fatalf("first[1]=%+v", first[1])
+	}
+	if first[1].ActiveLiveSessionCount != 0 {
+		t.Fatalf("first[1].active_live_session_count=%d want 0", first[1].ActiveLiveSessionCount)
+	}
+
+	second := out[1].Cameras
+	if len(second) != 1 || second[0].CameraID != 20 {
+		t.Fatalf("second=%+v", second)
+	}
+	if second[0].ActiveLiveSessionCount != 1 {
+		t.Fatalf("second[0].active_live_session_count=%d want 1", second[0].ActiveLiveSessionCount)
+	}
+	if second[0].StreamType != 2 {
+		t.Fatalf("second[0].stream_type=%d want 2", second[0].StreamType)
+	}
+}

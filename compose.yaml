@@ -1,0 +1,127 @@
+x-database-context: &database-context
+  context: https://github.com/macielcr7/vms-database.git#a8ba7aad55e7da18cf228e89d1d866d275c2911a
+
+services:
+  mysql:
+    image: mysql:8.0
+    command:
+      - --default-authentication-plugin=mysql_native_password
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping --protocol=TCP --host=127.0.0.1 --user=root --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+  migrate:
+    build:
+      <<: *database-context
+      dockerfile: Dockerfile.migrate
+    command:
+      - -path=/migrations
+      - -database=${MIGRATION_DATABASE_URL:?set MIGRATION_DATABASE_URL}
+      - up
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  vms-database:
+    build:
+      <<: *database-context
+      target: runtime
+      args:
+        GOPROXY: ${VMS_DATABASE_BUILD_GOPROXY:-https://proxy.golang.org,direct}
+    environment:
+      MYSQL_DSN: ${MYSQL_DSN:?set MYSQL_DSN}
+      GRPC_PORT: "50051"
+      METRICS_PORT: "9101"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?set RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  vms-gateway:
+    build:
+      context: .
+      target: runtime
+      args:
+        GOPROXY: ${VMS_GATEWAY_BUILD_GOPROXY:-https://proxy.golang.org,direct}
+    env_file:
+      - path: ${VMS_GATEWAY_RUNTIME_ENV_FILE:-.env.runtime}
+        required: false
+    environment:
+      PORT: "8080"
+      DATABASE_GRPC_ADDR: ${DATABASE_GRPC_ADDR:-vms-database:50051}
+      ENGINE_GRPC_ADDR: ${ENGINE_GRPC_ADDR:-vms-engine:50052}
+      CHECK_ENGINE_READY: ${CHECK_ENGINE_READY:-false}
+      ENGINE_CALLBACK_SECRET: ${ENGINE_CALLBACK_SECRET:?set ENGINE_CALLBACK_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      RABBITMQ_URL: ${RABBITMQ_URL:?set RABBITMQ_URL}
+      MEDIA_STORAGE_DRIVER: local
+      MEDIA_BASE_PATH: /data/media
+    ports:
+      - "127.0.0.1:${VMS_GATEWAY_HTTP_HOST_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "/vms-gateway", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      vms-database:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - media-data:/data/media
+
+  vms-convert:
+    profiles: [convert]
+    build:
+      context: https://github.com/macielcr7/vms-convert.git#99644c94daf355d54690845ca6d685fe9d87e38e
+      target: runtime
+      args:
+        GOPROXY: ${VMS_CONVERT_BUILD_GOPROXY:-https://proxy.golang.org,direct}
+    # O Gateway inicializa o volume com o mesmo UID/GID usado pelo worker.
+    user: "65532:65532"
+    environment:
+      DATABASE_GRPC_ADDR: ${DATABASE_GRPC_ADDR:-vms-database:50051}
+      RABBITMQ_URL: ${RABBITMQ_URL:?set RABBITMQ_URL}
+      MEDIA_STORAGE_DRIVER: local
+      MEDIA_BASE_PATH: /data/media
+    depends_on:
+      vms-gateway:
+        condition: service_started
+    volumes:
+      - type: volume
+        source: media-data
+        target: /data/media
+        volume:
+          nocopy: true
+
+volumes:
+  mysql-data:
+  rabbitmq-data:
+  media-data:

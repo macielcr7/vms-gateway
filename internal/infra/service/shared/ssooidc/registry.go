@@ -1,0 +1,86 @@
+package ssooidc
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"sync"
+
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
+)
+
+type Registry struct {
+	mu    sync.Mutex
+	items map[string]cachedProvider
+}
+
+type cachedProvider struct {
+	fingerprint string
+	provider    interfaces.SSOProvider
+}
+
+func NewRegistry() *Registry {
+	return &Registry{items: make(map[string]cachedProvider)}
+}
+
+func (r *Registry) Build(config interfaces.SSOProviderConfig) interfaces.SSOProvider {
+	if r == nil {
+		return New(toConfig(config))
+	}
+
+	key := strings.TrimSpace(config.ID)
+	if key == "" {
+		return New(toConfig(config))
+	}
+
+	fingerprint := providerFingerprint(config)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if cached, ok := r.items[key]; ok && cached.fingerprint == fingerprint {
+		return cached.provider
+	}
+
+	provider := New(toConfig(config))
+	r.items[key] = cachedProvider{
+		fingerprint: fingerprint,
+		provider:    provider,
+	}
+	return provider
+}
+
+func toConfig(config interfaces.SSOProviderConfig) Config {
+	return Config{
+		Enabled:      true,
+		ProviderID:   config.ID,
+		ProviderName: config.Name,
+		IssuerURL:    config.IssuerURL,
+		ClientID:     config.ClientID,
+		ClientSecret: config.ClientSecret,
+		RedirectURL:  config.RedirectURL,
+		Scopes:       config.Scopes,
+	}
+}
+
+func providerFingerprint(config interfaces.SSOProviderConfig) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte(strings.TrimSpace(config.ID)))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strings.TrimSpace(config.Name)))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strings.TrimSpace(config.Type)))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strings.TrimSpace(config.IssuerURL)))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strings.TrimSpace(config.ClientID)))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strings.TrimSpace(config.ClientSecret)))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strings.TrimSpace(config.RedirectURL)))
+	for _, scope := range config.Scopes {
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(strings.TrimSpace(scope)))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
