@@ -25,10 +25,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.25.14'
-      - name: Instalar FFmpeg para os testes de mídia
+      - name: Instalar dependências dos testes
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends ffmpeg
+          sudo apt-get install --yes --no-install-recommends ffmpeg ripgrep
       - name: Executar testes
         run: go test -mod=readonly -count=1 ./...
       - name: Detectar corridas
