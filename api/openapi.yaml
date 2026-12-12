@@ -148,6 +148,16 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: The presented refresh token is no longer current. This response sets no authentication cookies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
 
   /v1/auth/logout:
     post:
@@ -6056,6 +6066,9 @@ components:
           type: integer
           format: int64
           minimum: 1
+        condominium_name:
+          type: string
+          description: Available in list responses when the caller can read condominiums.
         ip_address:
           type: string
         port:
@@ -6811,6 +6824,9 @@ components:
           type: integer
           format: int64
           minimum: 1
+        dvr_name:
+          type: string
+          description: Available in list responses when the caller can read DVRs.
         channel:
           type: integer
         name:

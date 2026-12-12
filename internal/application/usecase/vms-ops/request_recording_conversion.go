@@ -44,7 +44,7 @@ func (u Usecase) RequestRecordingConversion(ctx context.Context, rctx requestcon
 	}
 
 	if u.ManualConversionPublisher != nil {
-		_ = u.ManualConversionPublisher.PublishRecording(ctx, current.ID, current.FilePath)
+		_ = u.ManualConversionPublisher.PublishRecording(ctx, current.ID, current.FilePath, current.SourceFrameRate)
 	}
 
 	queued, err := u.Recordings.GetRecording(ctx, rctx, recordingID)

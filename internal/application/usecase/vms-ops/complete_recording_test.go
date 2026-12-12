@@ -28,9 +28,10 @@ type recordingCreateCall struct {
 }
 
 type recordingUpdateCall struct {
-	recordingID uint64
-	status      string
-	message     string
+	recordingID     uint64
+	status          string
+	message         string
+	sourceFrameRate string
 }
 
 type recordingLinkCall struct {
@@ -125,11 +126,12 @@ func (s *recordingStatusRepoSpy) GetRecording(_ context.Context, _ requestcontex
 	return rec, nil
 }
 
-func (s *recordingStatusRepoSpy) UpdateRecordingStatus(_ context.Context, _ requestcontext.RequestContext, recordingID uint64, status string, message string) error {
+func (s *recordingStatusRepoSpy) UpdateRecordingStatus(_ context.Context, _ requestcontext.RequestContext, recordingID uint64, status, message, sourceFrameRate string) error {
 	s.updateCalls = append(s.updateCalls, recordingUpdateCall{
-		recordingID: recordingID,
-		status:      status,
-		message:     message,
+		recordingID:     recordingID,
+		status:          status,
+		message:         message,
+		sourceFrameRate: sourceFrameRate,
 	})
 	if s.recordings == nil {
 		s.recordings = map[uint64]recordingentity.Recording{}
@@ -247,8 +249,9 @@ func TestCompleteRecording_Success(t *testing.T) {
 	u := Usecase{Recordings: repo}
 
 	err := u.CompleteRecording(context.Background(), requestcontext.RequestContext{}, CompleteRecordingInput{
-		RecordingID: 77,
-		Status:      " COMPLETED ",
+		RecordingID:     77,
+		Status:          " COMPLETED ",
+		SourceFrameRate: "30000/1001",
 	})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
@@ -264,6 +267,9 @@ func TestCompleteRecording_Success(t *testing.T) {
 	}
 	if repo.updateCalls[0].message != "" {
 		t.Fatalf("message=%q want empty", repo.updateCalls[0].message)
+	}
+	if repo.updateCalls[0].sourceFrameRate != "30000/1001" {
+		t.Fatalf("sourceFrameRate=%q want 30000/1001", repo.updateCalls[0].sourceFrameRate)
 	}
 }
 

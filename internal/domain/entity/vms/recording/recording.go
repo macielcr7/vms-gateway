@@ -8,6 +8,7 @@ type Recording struct {
 	CameraID               uint64
 	UserID                 uint64
 	FilePath               string
+	SourceFrameRate        string
 	Mp4FilePath            string
 	DurationSeconds        uint32
 	StartTime              time.Time

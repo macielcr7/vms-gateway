@@ -33,7 +33,7 @@ func (r *mixedBatchRecordings) CreateRecording(_ context.Context, _ requestconte
 	return recording.Recording{ID: 100 + cameraID, FilePath: "recording"}, nil
 }
 
-func (r *mixedBatchRecordings) UpdateRecordingStatus(_ context.Context, _ requestcontext.RequestContext, id uint64, status, message string) error {
+func (r *mixedBatchRecordings) UpdateRecordingStatus(_ context.Context, _ requestcontext.RequestContext, id uint64, status, message, _ string) error {
 	r.updates <- mixedBatchUpdate{id: id, status: status, message: message}
 	return nil
 }
@@ -51,7 +51,7 @@ func (r *mixedBatchReplays) CreateReplaySession(_ context.Context, _ requestcont
 	return replaysession.ReplaySession{ID: 100 + cameraID, FilePath: "replay"}, nil
 }
 
-func (r *mixedBatchReplays) UpdateReplaySessionStatus(_ context.Context, _ requestcontext.RequestContext, id uint64, status, message string) error {
+func (r *mixedBatchReplays) UpdateReplaySessionStatus(_ context.Context, _ requestcontext.RequestContext, id uint64, status, message, _ string) error {
 	r.updates <- mixedBatchUpdate{id: id, status: status, message: message}
 	return nil
 }

@@ -153,7 +153,7 @@ func (u Usecase) continueInterruptedRecording(ctx context.Context, rctx requestc
 	if replacement.RootRecordingID != rootRecordingID {
 		if err := u.Recordings.SetRootRecording(context.Background(), rctx, replacement.ID, rootRecordingID); err != nil {
 			failMsg := "set_chain_root_failed"
-			_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, terminalStatusFailed, failMsg)
+			_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, terminalStatusFailed, failMsg, "")
 			replacement.Status = terminalStatusFailed
 			replacement.StatusMessage = failMsg
 			return replacement, false, failMsg
@@ -178,14 +178,14 @@ func (u Usecase) continueInterruptedRecording(ctx context.Context, rctx requestc
 		if failMsg == "" {
 			failMsg = "recording_auto_continue_not_accepted"
 		}
-		_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, terminalStatusFailed, failMsg)
+		_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, terminalStatusFailed, failMsg, "")
 		replacement.Status = terminalStatusFailed
 		replacement.StatusMessage = failMsg
 		return replacement, false, failMsg
 	}
 
 	_ = u.Recordings.SetReplacementRecording(context.Background(), rctx, original.ID, replacement.ID)
-	_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, "processing", "")
+	_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, "processing", "", "")
 	replacement.Status = "processing"
 	replacement.StatusMessage = ""
 	return replacement, true, "recovered"

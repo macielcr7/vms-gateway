@@ -49,6 +49,7 @@ func (r *Repository) ListDvrs(ctx context.Context, rctx requestcontext.RequestCo
 			Name:            it.Name,
 			Description:     it.Description,
 			CondominiumID:   it.CondominiumId,
+			CondominiumName: it.GetCondominiumName(),
 			IPAddress:       it.IpAddress,
 			Port:            it.Port,
 			Username:        it.Username,

@@ -73,6 +73,7 @@ func mapReplaySessionEntity(item *mediapb.ReplaySession) (replaysession.ReplaySe
 		FilePath:             item.FilePath,
 		ConversionStatus:     toPortsConversionStatus(item.ConversionStatus),
 		ConversionGeneration: item.ConversionGeneration,
+		SourceFrameRate:      item.GetSourceFrameRate(),
 		Mp4FilePath:          item.Mp4FilePath,
 	}, nil
 }
@@ -144,7 +145,7 @@ func (r *Repository) GetReplaySession(ctx context.Context, rctx requestcontext.R
 	return mapReplaySessionEntity(resp.GetReplaySession())
 }
 
-func (r *Repository) UpdateReplaySessionStatus(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, status string, conversionError string) error {
+func (r *Repository) UpdateReplaySessionStatus(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, status, conversionError, sourceFrameRate string) error {
 	var st commonpb.ReplayStatus
 	switch status {
 	case "pending":
@@ -166,6 +167,9 @@ func (r *Repository) UpdateReplaySessionStatus(ctx context.Context, rctx request
 	}
 	if conversionError != "" {
 		req.ConversionError = &conversionError
+	}
+	if sourceFrameRate != "" {
+		req.SourceFrameRate = &sourceFrameRate
 	}
 	_, err := r.client.Media.UpdateReplaySession(ctx, req)
 	return grpcdbshared.MapGRPCError(err)
@@ -212,6 +216,7 @@ func (r *Repository) ResetReplaySessionForRecover(ctx context.Context, rctx requ
 		ReplaySessionId:    replaySessionID,
 		Status:             &pendingStatus,
 		ConversionStatus:   &pendingConversion,
+		SourceFrameRate:    &empty,
 		Mp4FileName:        &empty,
 		Mp4FilePath:        &empty,
 		Mp4FileSize:        &zeroSize,

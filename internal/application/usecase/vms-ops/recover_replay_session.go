@@ -104,7 +104,7 @@ func (u Usecase) RecoverReplaySession(ctx context.Context, rctx requestcontext.R
 		if failMsg == "" {
 			failMsg = "replay_recover_not_accepted"
 		}
-		_ = u.ReplaySessions.UpdateReplaySessionStatus(context.Background(), rctx, source.ID, "failed", failMsg)
+		_ = u.ReplaySessions.UpdateReplaySessionStatus(context.Background(), rctx, source.ID, "failed", failMsg, "")
 		return RecoverReplaySessionResult{
 			SourceSession: sourceSnapshot,
 			ReplaySession: source,
@@ -112,7 +112,7 @@ func (u Usecase) RecoverReplaySession(ctx context.Context, rctx requestcontext.R
 		}, nil
 	}
 
-	_ = u.ReplaySessions.UpdateReplaySessionStatus(context.Background(), rctx, source.ID, "downloading", "")
+	_ = u.ReplaySessions.UpdateReplaySessionStatus(context.Background(), rctx, source.ID, "downloading", "", "")
 	source.Status = "downloading"
 	source.ConversionStatus = "pending"
 	source.Mp4FilePath = ""

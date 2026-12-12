@@ -11,6 +11,7 @@ type ReplaySession struct {
 	EndTime              time.Time
 	Status               string
 	FilePath             string
+	SourceFrameRate      string
 	ConversionStatus     string
 	ConversionGeneration uint64
 	Mp4FilePath          string

@@ -102,6 +102,7 @@ func mapRecordingEntity(item *mediapb.Recording) (recording.Recording, error) {
 		Status:                 toPortsRecordingStatus(item.Status),
 		ConversionStatus:       toPortsConversionStatus(item.ConversionStatus),
 		ConversionGeneration:   item.ConversionGeneration,
+		SourceFrameRate:        item.GetSourceFrameRate(),
 		StatusMessage:          item.StatusMessage,
 		ReplacementRecordingID: item.ReplacementRecordingId,
 		RootRecordingID:        item.RootRecordingId,
@@ -177,7 +178,7 @@ func (r *Repository) GetRecording(ctx context.Context, rctx requestcontext.Reque
 	return mapRecordingEntity(resp.GetRecording())
 }
 
-func (r *Repository) UpdateRecordingStatus(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, status string, statusMessage string) error {
+func (r *Repository) UpdateRecordingStatus(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, status, statusMessage, sourceFrameRate string) error {
 	var st commonpb.RecordingStatus
 	switch status {
 	case "pending":
@@ -197,6 +198,9 @@ func (r *Repository) UpdateRecordingStatus(ctx context.Context, rctx requestcont
 		RecordingId:   recordingID,
 		Status:        &st,
 		StatusMessage: &statusMessage,
+	}
+	if sourceFrameRate != "" {
+		req.SourceFrameRate = &sourceFrameRate
 	}
 	_, err := r.client.Media.UpdateRecording(ctx, req)
 	return grpcdbshared.MapGRPCError(err)

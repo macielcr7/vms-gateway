@@ -37,7 +37,7 @@ type Usecase struct {
 	ExternalIdentities        externalidentityrepo.Repository
 	LoginLockouts             loginlockoutrepo.Repository
 	ServiceAccounts           authserviceaccountrepo.Repository
-	Sessions                  sessionrepo.Repository
+	Sessions                  sessionrepo.RefreshRepository
 	ActivityLogs              activitylogrepo.Repository
 	TokenSigner               interfaces.AccessTokenSigner
 	Observer                  interfaces.AuthObserver
@@ -583,6 +583,7 @@ func (u Usecase) Refresh(ctx context.Context, rctx requestcontext.RequestContext
 				IPAddress:    rctx.IP,
 				UserAgent:    rctx.UserAgent,
 			})
+			return LoginResult{}, interfaces.ErrUnauthorized
 		}
 		return LoginResult{}, err
 	}
@@ -610,8 +611,12 @@ func (u Usecase) Refresh(ctx context.Context, rctx requestcontext.RequestContext
 	}
 	expiresAt := now.UTC().Add(u.RefreshTTL)
 
-	if err := u.Sessions.RotateSessionRefreshToken(ctx, rctx, sess.SessionID, newHash, expiresAt); err != nil {
+	updated, err := u.Sessions.RotateSessionRefreshTokenIfCurrent(ctx, rctx, sess.SessionID, hash, newHash, expiresAt)
+	if err != nil {
 		return LoginResult{}, err
+	}
+	if !updated {
+		return LoginResult{}, ErrRefreshNotCurrent
 	}
 
 	u.recordAuthAudit(ctx, rctx, activitylogrepo.CreateInput{
@@ -662,6 +667,33 @@ func (u Usecase) issueSession(ctx context.Context, rctx requestcontext.RequestCo
 		UserID:       userID,
 		SessionID:    sessionID,
 	}, nil
+}
+
+// LogoutByRefreshToken revokes the session authenticated by the refresh token.
+func (u Usecase) LogoutByRefreshToken(ctx context.Context, rctx requestcontext.RequestContext, refreshToken string, now time.Time) error {
+	if u.Sessions == nil {
+		return interfaces.ErrUnavailable
+	}
+	refreshToken = strings.TrimSpace(refreshToken)
+	if refreshToken == "" {
+		return interfaces.ErrUnauthorized
+	}
+
+	sess, err := u.Sessions.GetSessionByRefreshTokenHash(ctx, rctx, sha256Hex(refreshToken))
+	if errors.Is(err, interfaces.ErrNotFound) || errors.Is(err, interfaces.ErrUnauthorized) {
+		return interfaces.ErrUnauthorized
+	}
+	if err != nil {
+		return err
+	}
+	if sess.SessionID == 0 || sess.UserID == 0 || !sess.IsActive || !sess.ExpiresAt.After(now) {
+		return interfaces.ErrUnauthorized
+	}
+
+	rctx.UserID = sess.UserID
+	rctx.RoleID = sess.RoleID
+	rctx.CondominiumID = sess.CondominiumID
+	return u.Logout(ctx, rctx, sess.UserID, sess.SessionID)
 }
 
 func (u Usecase) Logout(ctx context.Context, rctx requestcontext.RequestContext, userID, sessionID uint64) error {

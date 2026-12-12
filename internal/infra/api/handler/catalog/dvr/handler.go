@@ -112,8 +112,13 @@ func (h Handler) GetV1DatabaseDvrs(c *gin.Context, params openapi.GetV1DatabaseD
 		}
 
 		out := make([]openapi.Dvr, 0, len(items))
+		includeCondominiumNames := len(items) > 0 && h.ctx.HasOptionalPermission(r, "condominiums.read")
 		for _, it := range items {
-			out = append(out, toOpenAPIDvr(it))
+			mapped := toOpenAPIDvr(it)
+			if includeCondominiumNames {
+				mapped.CondominiumName = shared.StringPtrIfNonEmpty(it.CondominiumName)
+			}
+			out = append(out, mapped)
 		}
 
 		return http.StatusOK, openapi.DvrListResponse{

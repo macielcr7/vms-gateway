@@ -60,6 +60,9 @@ func (f *fakeAuthClient) GetSessionById(context.Context, *authpb.GetSessionByIdR
 func (f *fakeAuthClient) RotateSessionRefreshToken(context.Context, *authpb.RotateSessionRefreshTokenRequest, ...grpc.CallOption) (*authpb.RotateSessionRefreshTokenResponse, error) {
 	return nil, nil
 }
+func (f *fakeAuthClient) RotateSessionRefreshTokenIfCurrent(context.Context, *authpb.RotateSessionRefreshTokenIfCurrentRequest, ...grpc.CallOption) (*authpb.RotateSessionRefreshTokenIfCurrentResponse, error) {
+	return nil, nil
+}
 func (f *fakeAuthClient) LogoutSession(context.Context, *authpb.LogoutSessionRequest, ...grpc.CallOption) (*authpb.LogoutSessionResponse, error) {
 	return nil, nil
 }

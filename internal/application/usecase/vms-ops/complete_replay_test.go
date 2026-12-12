@@ -17,6 +17,7 @@ import (
 type replayStatusRepoSpy struct {
 	replaySessionID uint64
 	status          string
+	sourceFrameRate string
 	calls           int
 	session         replaysessionentity.ReplaySession
 }
@@ -33,10 +34,11 @@ func (s *replayStatusRepoSpy) GetReplaySession(context.Context, requestcontext.R
 	return s.session, nil
 }
 
-func (s *replayStatusRepoSpy) UpdateReplaySessionStatus(_ context.Context, _ requestcontext.RequestContext, replaySessionID uint64, status string, _ string) error {
+func (s *replayStatusRepoSpy) UpdateReplaySessionStatus(_ context.Context, _ requestcontext.RequestContext, replaySessionID uint64, status, _, sourceFrameRate string) error {
 	s.calls++
 	s.replaySessionID = replaySessionID
 	s.status = status
+	s.sourceFrameRate = sourceFrameRate
 	return nil
 }
 
@@ -86,7 +88,8 @@ func TestCompleteReplay_Success(t *testing.T) {
 
 	err := u.CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{
 		ReplaySessionID: 91,
-		Status:          " failed ",
+		Status:          " completed ",
+		SourceFrameRate: "12000/1001",
 	})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
@@ -97,8 +100,11 @@ func TestCompleteReplay_Success(t *testing.T) {
 	if repo.replaySessionID != 91 {
 		t.Fatalf("replaySessionID=%d", repo.replaySessionID)
 	}
-	if repo.status != terminalStatusFailed {
+	if repo.status != terminalStatusCompleted {
 		t.Fatalf("status=%q", repo.status)
+	}
+	if repo.sourceFrameRate != "12000/1001" {
+		t.Fatalf("sourceFrameRate=%q want 12000/1001", repo.sourceFrameRate)
 	}
 }
 

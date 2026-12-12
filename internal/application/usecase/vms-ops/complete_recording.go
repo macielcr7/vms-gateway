@@ -9,9 +9,10 @@ import (
 )
 
 type CompleteRecordingInput struct {
-	RecordingID uint64
-	Status      string
-	Message     string
+	RecordingID     uint64
+	Status          string
+	Message         string
+	SourceFrameRate string
 }
 
 func (u Usecase) CompleteRecording(ctx context.Context, rctx requestcontext.RequestContext, input CompleteRecordingInput) error {
@@ -30,14 +31,16 @@ func (u Usecase) CompleteRecording(ctx context.Context, rctx requestcontext.Requ
 	existing := recordingentity.Recording{}
 	existingLoaded := false
 	statusMessage := ""
+	sourceFrameRate := input.SourceFrameRate
 	if status == terminalStatusFailed {
+		sourceFrameRate = ""
 		statusMessage = input.Message
 		if current, err := u.Recordings.GetRecording(ctx, rctx, input.RecordingID); err == nil {
 			existing = current
 			existingLoaded = true
 		}
 	}
-	if err := u.Recordings.UpdateRecordingStatus(ctx, rctx, input.RecordingID, status, statusMessage); err != nil {
+	if err := u.Recordings.UpdateRecordingStatus(ctx, rctx, input.RecordingID, status, statusMessage, sourceFrameRate); err != nil {
 		return err
 	}
 	if status == terminalStatusFailed {

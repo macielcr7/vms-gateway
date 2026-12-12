@@ -28,7 +28,7 @@ func (r *admissionRecordingRepo) CreateRecording(_ context.Context, _ requestcon
 	return recording.Recording{ID: 100 + cameraID}, nil
 }
 
-func (r *admissionRecordingRepo) UpdateRecordingStatus(ctx context.Context, _ requestcontext.RequestContext, id uint64, status, _ string) error {
+func (r *admissionRecordingRepo) UpdateRecordingStatus(ctx context.Context, _ requestcontext.RequestContext, id uint64, status, _, _ string) error {
 	if r.update != nil {
 		return r.update(ctx, id, status)
 	}
