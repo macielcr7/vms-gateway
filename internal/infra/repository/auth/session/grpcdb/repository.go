@@ -4,10 +4,13 @@ import (
 	"context"
 	"time"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/iam/session"
 	grpcdbshared "github.com/macielcr7/vms-gateway/internal/infra/repository/shared/grpcdb"
 	authpb "github.com/macielcr7/vms-proto-go/gen/database/auth"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -78,14 +81,21 @@ func (r *Repository) GetSessionByRefreshTokenHash(ctx context.Context, rctx requ
 	}, nil
 }
 
-func (r *Repository) RotateSessionRefreshToken(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, refreshTokenHash string, expiresAt time.Time) error {
-	_, err := r.client.Auth.RotateSessionRefreshToken(ctx, &authpb.RotateSessionRefreshTokenRequest{
-		Context:          grpcdbshared.ToCommonRequestContext(rctx),
-		SessionId:        sessionID,
-		RefreshTokenHash: refreshTokenHash,
-		ExpiresAt:        timestamppb.New(expiresAt.UTC()),
+func (r *Repository) RotateSessionRefreshTokenIfCurrent(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, expectedHash, refreshTokenHash string, expiresAt time.Time) (bool, error) {
+	resp, err := r.client.Auth.RotateSessionRefreshTokenIfCurrent(ctx, &authpb.RotateSessionRefreshTokenIfCurrentRequest{
+		Context:                  grpcdbshared.ToCommonRequestContext(rctx),
+		SessionId:                sessionID,
+		ExpectedRefreshTokenHash: expectedHash,
+		RefreshTokenHash:         refreshTokenHash,
+		ExpiresAt:                timestamppb.New(expiresAt.UTC()),
 	})
-	return grpcdbshared.MapGRPCError(err)
+	if status.Code(err) == codes.Unimplemented {
+		return false, interfaces.ErrUnavailable
+	}
+	if err != nil {
+		return false, grpcdbshared.MapGRPCError(err)
+	}
+	return resp.GetUpdated(), nil
 }
 
 func (r *Repository) LogoutSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (bool, error) {

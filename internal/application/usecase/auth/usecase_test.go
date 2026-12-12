@@ -47,8 +47,8 @@ func (fakeSessionsRepo) GetSession(ctx context.Context, rctx requestcontext.Requ
 func (fakeSessionsRepo) GetSessionByRefreshTokenHash(ctx context.Context, rctx requestcontext.RequestContext, refreshTokenHash string) (session.Session, error) {
 	return session.Session{SessionID: 10, UserID: 1, RoleID: 2, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
-func (fakeSessionsRepo) RotateSessionRefreshToken(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, refreshTokenHash string, expiresAt time.Time) error {
-	return nil
+func (fakeSessionsRepo) RotateSessionRefreshTokenIfCurrent(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, expectedHash, refreshTokenHash string, expiresAt time.Time) (bool, error) {
+	return true, nil
 }
 func (fakeSessionsRepo) LogoutSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (bool, error) {
 	return true, nil
@@ -71,8 +71,8 @@ func (r *trackingSessionsRepo) GetSession(ctx context.Context, rctx requestconte
 func (r *trackingSessionsRepo) GetSessionByRefreshTokenHash(ctx context.Context, rctx requestcontext.RequestContext, refreshTokenHash string) (session.Session, error) {
 	return session.Session{SessionID: 10, UserID: 1, RoleID: 2, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
-func (r *trackingSessionsRepo) RotateSessionRefreshToken(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, refreshTokenHash string, expiresAt time.Time) error {
-	return nil
+func (r *trackingSessionsRepo) RotateSessionRefreshTokenIfCurrent(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, expectedHash, refreshTokenHash string, expiresAt time.Time) (bool, error) {
+	return true, nil
 }
 func (r *trackingSessionsRepo) LogoutSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (bool, error) {
 	r.logoutSessionID = sessionID

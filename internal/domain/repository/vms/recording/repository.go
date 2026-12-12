@@ -20,7 +20,7 @@ type Repository interface {
 	ListRecordings(ctx context.Context, rctx requestcontext.RequestContext, p pagination.Pagination, filter ListFilter) ([]recordingentity.Recording, pagination.Meta, error)
 	CreateRecording(ctx context.Context, rctx requestcontext.RequestContext, dvrID, cameraID, userID uint64, recordingType recordingentity.RecordingType, start, end time.Time, durationSeconds uint32, filePath string) (recordingentity.Recording, error)
 	GetRecording(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64) (recordingentity.Recording, error)
-	UpdateRecordingStatus(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, status string, statusMessage string) error
+	UpdateRecordingStatus(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, status, statusMessage, sourceFrameRate string) error
 	SetReplacementRecording(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, replacementRecordingID uint64) error
 	SetRootRecording(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, rootRecordingID uint64) error
 }

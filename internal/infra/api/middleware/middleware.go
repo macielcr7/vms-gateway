@@ -201,12 +201,17 @@ func (m Middlewares) wrapPublic(routeName string, limiter Limiter, keyFn func(*h
 }
 
 func (m Middlewares) WrapAuth(routeName string, permission string, next http.Handler) http.Handler {
+	return m.WrapAuthWithFallback(routeName, permission, next, nil)
+}
+
+// WrapAuthWithFallback runs the alternate authentication flow on unauthorized access credentials.
+func (m Middlewares) WrapAuthWithFallback(routeName, permission string, next, unauthorizedFallback http.Handler) http.Handler {
 	return chain(next,
 		m.recover(),
 		m.correlationAndRequestID(),
 		m.clientIP(),
 		m.logging(routeName),
-		m.auth(routeName),
+		m.auth(routeName, unauthorizedFallback),
 		m.rateLimitAuthenticated(routeName),
 		m.rbac(permission),
 	)
@@ -418,9 +423,16 @@ func (m Middlewares) rateLimitAuthenticated(routeName string) func(http.Handler)
 	})
 }
 
-func (m Middlewares) auth(routeName string) func(http.Handler) http.Handler {
+func (m Middlewares) auth(routeName string, unauthorizedFallback http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			unauthorized := func(message string) {
+				if unauthorizedFallback != nil {
+					unauthorizedFallback.ServeHTTP(w, r)
+					return
+				}
+				WriteError(w, http.StatusUnauthorized, "unauthorized", message, nil)
+			}
 			if m.tokenVerifier == nil {
 				WriteError(w, http.StatusServiceUnavailable, "unavailable", "auth dependency unavailable", nil)
 				return
@@ -432,13 +444,13 @@ func (m Middlewares) auth(routeName string) func(http.Handler) http.Handler {
 
 			tok := m.accessTokenFromRequest(r)
 			if tok == "" {
-				WriteError(w, http.StatusUnauthorized, "unauthorized", "missing auth token", nil)
+				unauthorized("missing auth token")
 				return
 			}
 			now := time.Now().UTC()
 			sess, err := m.tokenVerifier.VerifyAccessToken(tok, now)
 			if err != nil {
-				WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid token", nil)
+				unauthorized("invalid token")
 				return
 			}
 			if m.authAdmission != nil && !m.authAdmission.Allow(authAdmissionRateLimitKey(routeName, sess.SessionID, sess.UserID), now) {
@@ -448,18 +460,18 @@ func (m Middlewares) auth(routeName string) func(http.Handler) http.Handler {
 			activeSession, err := m.authSessions.GetSession(r.Context(), RequestContext(r), sess.SessionID)
 			if err != nil {
 				if errors.Is(err, interfaces.ErrNotFound) || errors.Is(err, interfaces.ErrUnauthorized) {
-					WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid token", nil)
+					unauthorized("invalid token")
 					return
 				}
 				WriteError(w, http.StatusServiceUnavailable, "unavailable", "session dependency unavailable", nil)
 				return
 			}
 			if !activeSession.IsActive || (!activeSession.ExpiresAt.IsZero() && activeSession.ExpiresAt.Before(now)) || activeSession.UserID != sess.UserID {
-				WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid token", nil)
+				unauthorized("invalid token")
 				return
 			}
 			if activeSession.RoleID == syndicRoleID && activeSession.CondominiumID == 0 {
-				WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid token", nil)
+				unauthorized("invalid token")
 				return
 			}
 

@@ -12,7 +12,12 @@ type Repository interface {
 	CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error)
 	GetSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (sessionentity.Session, error)
 	GetSessionByRefreshTokenHash(ctx context.Context, rctx requestcontext.RequestContext, refreshTokenHash string) (sessionentity.Session, error)
-	RotateSessionRefreshToken(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, refreshTokenHash string, expiresAt time.Time) error
 	LogoutSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (bool, error)
 	LogoutUserSessions(ctx context.Context, rctx requestcontext.RequestContext, userID uint64) (uint64, error)
+}
+
+// RefreshRepository supports conditional rotation in addition to session management.
+type RefreshRepository interface {
+	Repository
+	RotateSessionRefreshTokenIfCurrent(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, expectedHash, refreshTokenHash string, expiresAt time.Time) (bool, error)
 }

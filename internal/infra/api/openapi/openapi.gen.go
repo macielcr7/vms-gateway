@@ -1096,19 +1096,22 @@ type BulkOperationJobStatus string
 
 // Camera defines model for Camera.
 type Camera struct {
-	Channel                 *int              `json:"channel,omitempty"`
-	ContinuousStreamEnabled *bool             `json:"continuous_stream_enabled,omitempty"`
-	CreatedAt               *time.Time        `json:"created_at,omitempty"`
-	Description             *string           `json:"description,omitempty"`
-	DvrId                   int64             `json:"dvr_id"`
-	Id                      int64             `json:"id"`
-	Model                   *string           `json:"model,omitempty"`
-	Name                    string            `json:"name"`
-	RecordingEnabled        *bool             `json:"recording_enabled,omitempty"`
-	Status                  CameraStatus      `json:"status"`
-	StreamType              *CameraStreamType `json:"stream_type,omitempty"`
-	StreamingEnabled        *bool             `json:"streaming_enabled,omitempty"`
-	UpdatedAt               *time.Time        `json:"updated_at,omitempty"`
+	Channel                 *int       `json:"channel,omitempty"`
+	ContinuousStreamEnabled *bool      `json:"continuous_stream_enabled,omitempty"`
+	CreatedAt               *time.Time `json:"created_at,omitempty"`
+	Description             *string    `json:"description,omitempty"`
+	DvrId                   int64      `json:"dvr_id"`
+
+	// DvrName Available in list responses when the caller can read DVRs.
+	DvrName          *string           `json:"dvr_name,omitempty"`
+	Id               int64             `json:"id"`
+	Model            *string           `json:"model,omitempty"`
+	Name             string            `json:"name"`
+	RecordingEnabled *bool             `json:"recording_enabled,omitempty"`
+	Status           CameraStatus      `json:"status"`
+	StreamType       *CameraStreamType `json:"stream_type,omitempty"`
+	StreamingEnabled *bool             `json:"streaming_enabled,omitempty"`
+	UpdatedAt        *time.Time        `json:"updated_at,omitempty"`
 }
 
 // CameraStatus defines model for Camera.Status.
@@ -1454,7 +1457,10 @@ type DownloadTimeRequest struct {
 
 // Dvr defines model for Dvr.
 type Dvr struct {
-	CondominiumId   *int64     `json:"condominium_id,omitempty"`
+	CondominiumId *int64 `json:"condominium_id,omitempty"`
+
+	// CondominiumName Available in list responses when the caller can read condominiums.
+	CondominiumName *string    `json:"condominium_name,omitempty"`
 	CreatedAt       *time.Time `json:"created_at,omitempty"`
 	Description     *string    `json:"description,omitempty"`
 	FirmwareVersion *string    `json:"firmware_version,omitempty"`

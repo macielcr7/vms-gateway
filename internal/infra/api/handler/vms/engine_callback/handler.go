@@ -25,13 +25,15 @@ func New(ctx *shared.Context) Handler {
 }
 
 type completeRecordingRequestDTO struct {
-	RecordingID int64   `json:"recording_id" valid:"required~must be greater than 0,positive"`
-	Status      string  `json:"status" valid:"required,in(completed|failed)"`
-	Message     *string `json:"message,omitempty" valid:"optional,stringlength(0|500)"`
+	RecordingID     int64   `json:"recording_id" valid:"required~must be greater than 0,positive"`
+	Status          string  `json:"status" valid:"required,in(completed|failed)"`
+	Message         *string `json:"message,omitempty" valid:"optional,stringlength(0|500)"`
+	SourceFrameRate string  `json:"source_frame_rate,omitempty" valid:"optional,stringlength(0|64)"`
 }
 
 func (r *completeRecordingRequestDTO) Normalize() {
 	r.Status = strings.ToLower(strings.TrimSpace(r.Status))
+	r.SourceFrameRate = strings.TrimSpace(r.SourceFrameRate)
 	if r.Message != nil {
 		value := strings.TrimSpace(*r.Message)
 		r.Message = &value
@@ -41,10 +43,12 @@ func (r *completeRecordingRequestDTO) Normalize() {
 type completeReplayRequestDTO struct {
 	ReplaySessionID int64  `json:"replay_session_id" valid:"required~must be greater than 0,positive"`
 	Status          string `json:"status" valid:"required,in(completed|failed)"`
+	SourceFrameRate string `json:"source_frame_rate,omitempty" valid:"optional,stringlength(0|64)"`
 }
 
 func (r *completeReplayRequestDTO) Normalize() {
 	r.Status = strings.ToLower(strings.TrimSpace(r.Status))
+	r.SourceFrameRate = strings.TrimSpace(r.SourceFrameRate)
 }
 
 type upsertAlertRequestDTO struct {
@@ -81,9 +85,10 @@ func (h Handler) PostInternalV1EngineRecordingsComplete(c *gin.Context) {
 		}
 
 		err := h.ctx.Deps.VmsUC.CompleteRecording(r.Context(), serviceRequestContext(r), vmsopsuc.CompleteRecordingInput{
-			RecordingID: uint64(req.RecordingID),
-			Status:      req.Status,
-			Message:     optionalStringValue(req.Message),
+			RecordingID:     uint64(req.RecordingID),
+			Status:          req.Status,
+			Message:         optionalStringValue(req.Message),
+			SourceFrameRate: req.SourceFrameRate,
 		})
 		if err != nil {
 			return 0, nil, middleware.MapError(err)
@@ -249,6 +254,7 @@ func (h Handler) PostInternalV1EngineReplaysComplete(c *gin.Context) {
 		err := h.ctx.Deps.VmsUC.CompleteReplay(r.Context(), serviceRequestContext(r), vmsopsuc.CompleteReplayInput{
 			ReplaySessionID: uint64(req.ReplaySessionID),
 			Status:          req.Status,
+			SourceFrameRate: req.SourceFrameRate,
 		})
 		if err != nil {
 			return 0, nil, middleware.MapError(err)

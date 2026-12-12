@@ -20,6 +20,6 @@ type Repository interface {
 	ListReplaySessions(ctx context.Context, rctx requestcontext.RequestContext, p pagination.Pagination, filter ListFilter) ([]replaysessionentity.ReplaySession, pagination.Meta, error)
 	CreateReplaySession(ctx context.Context, rctx requestcontext.RequestContext, dvrID, cameraID, userID uint64, start, end time.Time, filePath string) (replaysessionentity.ReplaySession, error)
 	GetReplaySession(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64) (replaysessionentity.ReplaySession, error)
-	UpdateReplaySessionStatus(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, status string, conversionError string) error
+	UpdateReplaySessionStatus(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, status, conversionError, sourceFrameRate string) error
 	ResetReplaySessionForRecover(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64) error
 }

@@ -33,7 +33,7 @@ func (s *replayListRepoSpy) GetReplaySession(context.Context, requestcontext.Req
 	panic("not used")
 }
 
-func (s *replayListRepoSpy) UpdateReplaySessionStatus(context.Context, requestcontext.RequestContext, uint64, string, string) error {
+func (s *replayListRepoSpy) UpdateReplaySessionStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
 	panic("not used")
 }
 

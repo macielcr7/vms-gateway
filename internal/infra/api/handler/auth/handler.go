@@ -21,6 +21,8 @@ type Handler struct {
 	ctx *shared.Context
 }
 
+var logoutOriginProtection http.CrossOriginProtection
+
 func New(ctx *shared.Context) Handler {
 	return Handler{ctx: ctx}
 }
@@ -145,11 +147,38 @@ func (h Handler) PostV1AuthToken(c *gin.Context) {
 }
 
 func (h Handler) PostV1AuthLogout(c *gin.Context) {
-	h.ctx.ServeAuthJSON(c, "auth.logout", "", func(r *http.Request) (int, any, *middleware.HTTPError) {
+	refreshToken := readCookieValue(c.Request, h.ctx.Cfg.AuthRefreshCookieName)
+	accessCookie := readCookieValue(c.Request, h.ctx.Cfg.AuthAccessCookieName)
+	if refreshToken != "" || accessCookie != "" {
+		if err := logoutOriginProtection.Check(c.Request); err != nil {
+			middleware.WriteError(c.Writer, http.StatusForbidden, "forbidden", "cross-origin logout", nil)
+			return
+		}
+	}
+
+	logoutWithAccess := func(r *http.Request) (int, any, *middleware.HTTPError) {
 		if middleware.UserID(r) == 0 {
 			return 0, nil, &middleware.HTTPError{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "missing user"}
 		}
 		if err := h.ctx.Deps.AuthUC.Logout(r.Context(), middleware.RequestContext(r), middleware.UserID(r), middleware.SessionID(r)); err != nil {
+			return 0, nil, middleware.MapError(err)
+		}
+		clearAuthCookies(c.Writer, h.ctx.Cfg)
+		return http.StatusNoContent, nil, nil
+	}
+	const route = "auth.logout"
+	authorization := strings.ToLower(strings.TrimSpace(c.Request.Header.Get("Authorization")))
+	if refreshToken == "" || strings.HasPrefix(authorization, "bearer ") {
+		h.ctx.ServeAuthJSON(c, route, "", logoutWithAccess)
+		return
+	}
+
+	h.ctx.ServeAuthJSONWithFallback(c, route, "", logoutWithAccess, func(r *http.Request) (int, any, *middleware.HTTPError) {
+		now := time.Now().UTC()
+		if !h.ctx.Mw.AllowAuthOperation("logout", middleware.AuthRefreshRateLimitKey(refreshToken, middleware.ClientIP(r)), now) {
+			return 0, nil, rateLimitedHTTPError()
+		}
+		if err := h.ctx.Deps.AuthUC.LogoutByRefreshToken(r.Context(), middleware.RequestContext(r), refreshToken, now); err != nil {
 			return 0, nil, middleware.MapError(err)
 		}
 		clearAuthCookies(c.Writer, h.ctx.Cfg)
@@ -174,6 +203,8 @@ func (h Handler) GetV1AuthMe(c *gin.Context) {
 			return 0, nil, middleware.MapError(err)
 		}
 
+		c.Header("Cache-Control", "no-store")
+		c.Header("X-VMS-Session-Id", strconv.FormatUint(middleware.SessionID(r), 10))
 		return http.StatusOK, openapi.UserResponse{Data: toOpenAPIUser(found, permissions...)}, nil
 	})
 }
@@ -220,6 +251,9 @@ func (h Handler) PostV1AuthRefresh(c *gin.Context) {
 		}
 
 		res, err := h.ctx.Deps.AuthUC.Refresh(r.Context(), middleware.RequestContext(r), req.RefreshToken, now)
+		if errors.Is(err, authuc.ErrRefreshNotCurrent) {
+			return 0, nil, &middleware.HTTPError{Status: http.StatusConflict, Code: "refresh_not_current", Message: "refresh token is no longer current"}
+		}
 		if err != nil {
 			return 0, nil, middleware.MapError(err)
 		}

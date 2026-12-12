@@ -96,7 +96,7 @@ func (panicReplaySessionsRepo) ListReplaySessions(context.Context, requestcontex
 func (panicReplaySessionsRepo) GetReplaySession(context.Context, requestcontext.RequestContext, uint64) (replaysessionentity.ReplaySession, error) {
 	panic("not used")
 }
-func (panicReplaySessionsRepo) UpdateReplaySessionStatus(context.Context, requestcontext.RequestContext, uint64, string, string) error {
+func (panicReplaySessionsRepo) UpdateReplaySessionStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
 	panic("not used")
 }
 func (panicReplaySessionsRepo) ResetReplaySessionForRecover(context.Context, requestcontext.RequestContext, uint64) error {
@@ -123,7 +123,7 @@ func (s *replaySessionsReuseSpy) GetReplaySession(context.Context, requestcontex
 	panic("not used")
 }
 
-func (s *replaySessionsReuseSpy) UpdateReplaySessionStatus(context.Context, requestcontext.RequestContext, uint64, string, string) error {
+func (s *replaySessionsReuseSpy) UpdateReplaySessionStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
 	panic("not used")
 }
 

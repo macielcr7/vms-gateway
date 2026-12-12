@@ -37,7 +37,7 @@ func (s replayRecoveryRepoSpy) GetReplaySession(ctx context.Context, rctx reques
 	return s.getFn(ctx, rctx, replaySessionID)
 }
 
-func (s replayRecoveryRepoSpy) UpdateReplaySessionStatus(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, status string, conversionError string) error {
+func (s replayRecoveryRepoSpy) UpdateReplaySessionStatus(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, status, conversionError, _ string) error {
 	return s.updateFn(ctx, rctx, replaySessionID, status, conversionError)
 }
 

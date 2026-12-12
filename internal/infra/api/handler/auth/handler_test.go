@@ -1,17 +1,167 @@
 package auth
 
 import (
+	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
+	authuc "github.com/macielcr7/vms-gateway/internal/application/usecase/auth"
 	"github.com/macielcr7/vms-gateway/internal/config"
+	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
+	sessionentity "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/session"
+	sessionrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/auth/session"
 	handlershared "github.com/macielcr7/vms-gateway/internal/infra/api/handler/shared"
+	"github.com/macielcr7/vms-gateway/internal/infra/service/shared/authjwt"
 )
+
+func TestHandler_PostV1AuthLogout_AuthenticatesAccessOrRefresh(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	now := time.Now().UTC()
+	signer := authjwt.HS256Service{Secret: []byte("fixture-signing-secret")}
+	activeAccess, _, err := signer.SignAccessToken(42, 7, 1, time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiredAccess, _, err := signer.SignAccessToken(99, 7, 1, time.Minute, now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const refresh = "fixture-refresh"
+	for _, tt := range []struct {
+		name        string
+		access      string
+		bearer      string
+		refresh     string
+		fetchSite   string
+		origin      string
+		lookupError error
+		revokeError error
+		wantStatus  int
+		wantLookup  bool
+		wantRevoke  bool
+	}{
+		{name: "absent access cookie", refresh: refresh, wantStatus: http.StatusNoContent, wantLookup: true, wantRevoke: true},
+		{name: "expired access cookie", access: expiredAccess, refresh: refresh, wantStatus: http.StatusNoContent, wantLookup: true, wantRevoke: true},
+		{name: "active access cookie", access: activeAccess, wantStatus: http.StatusNoContent, wantRevoke: true},
+		{name: "bearer compatibility", bearer: activeAccess, wantStatus: http.StatusNoContent, wantRevoke: true},
+		{name: "invalid explicit bearer", bearer: "invalid", refresh: refresh, wantStatus: http.StatusUnauthorized},
+		{name: "unrecognized refresh", access: expiredAccess, refresh: "invalid", wantStatus: http.StatusUnauthorized, wantLookup: true},
+		{name: "refresh store unavailable", refresh: refresh, lookupError: interfaces.ErrUnavailable, wantStatus: http.StatusServiceUnavailable, wantLookup: true},
+		{name: "revocation unavailable", refresh: refresh, revokeError: interfaces.ErrUnavailable, wantStatus: http.StatusServiceUnavailable, wantLookup: true, wantRevoke: true},
+		{name: "cross-site browser", refresh: refresh, fetchSite: "cross-site", wantStatus: http.StatusForbidden},
+		{name: "different origin", refresh: refresh, origin: "https://other.example.test", wantStatus: http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &logoutSessionRepo{
+				refreshHash: fmt.Sprintf("%x", sha256.Sum256([]byte(refresh))),
+				session: sessionentity.Session{
+					SessionID: 42,
+					UserID:    7,
+					RoleID:    1,
+					IsActive:  true,
+					ExpiresAt: now.Add(time.Hour),
+				},
+				lookupError: tt.lookupError,
+				revokeError: tt.revokeError,
+			}
+			cfg := config.Config{AuthAccessCookieName: "access_cookie", AuthRefreshCookieName: "refresh_cookie", AuthCookieSecure: true}
+			h := New(handlershared.NewContext(cfg, handlershared.Dependencies{
+				TokenVerifier: signer,
+				AuthSessions:  repo,
+				AuthUC:        authuc.Usecase{Sessions: repo, TokenSigner: signer},
+			}))
+			rr := httptest.NewRecorder()
+			router := gin.New()
+			router.POST("/v1/auth/logout", h.PostV1AuthLogout)
+			req := httptest.NewRequest(http.MethodPost, "https://admin.example.test/v1/auth/logout", nil)
+			if tt.access != "" {
+				req.AddCookie(&http.Cookie{Name: cfg.AuthAccessCookieName, Value: tt.access})
+			}
+			if tt.refresh != "" {
+				req.AddCookie(&http.Cookie{Name: cfg.AuthRefreshCookieName, Value: tt.refresh})
+			}
+			if tt.bearer != "" {
+				req.Header.Set("Authorization", "Bearer "+tt.bearer)
+			}
+			req.Header.Set("Origin", tt.origin)
+			req.Header.Set("Sec-Fetch-Site", tt.fetchSite)
+			router.ServeHTTP(rr, req)
+
+			if rr.Code != tt.wantStatus {
+				t.Fatalf("status=%d, body=%s", rr.Code, rr.Body.String())
+			}
+			if repo.refreshLookedUp != tt.wantLookup || (repo.revokedSessionID != 0) != tt.wantRevoke {
+				t.Fatalf("lookup=%v, revoked session=%d", repo.refreshLookedUp, repo.revokedSessionID)
+			}
+			cookies := rr.Result().Cookies()
+			if tt.wantStatus == http.StatusNoContent {
+				if repo.session.IsActive || repo.revokedSessionID != repo.session.SessionID {
+					t.Fatal("expected the authenticated session to be revoked")
+				}
+				if len(cookies) != 2 || rr.Body.Len() != 0 {
+					t.Fatalf("unexpected success response: cookies=%d, body=%s", len(cookies), rr.Body.String())
+				}
+				for _, cookie := range cookies {
+					if cookie.MaxAge != -1 || cookie.Value != "" || !cookie.HttpOnly || !cookie.Secure {
+						t.Errorf("cookie %q was not expired with the expected settings", cookie.Name)
+					}
+				}
+			} else if len(cookies) != 0 || !repo.session.IsActive {
+				t.Fatal("expected failed logout to preserve the session and cookies")
+			}
+		})
+	}
+}
+
+type logoutSessionRepo struct {
+	sessionrepo.RefreshRepository
+	refreshHash      string
+	session          sessionentity.Session
+	lookupError      error
+	revokeError      error
+	refreshLookedUp  bool
+	revokedSessionID uint64
+}
+
+func (r *logoutSessionRepo) GetSession(_ context.Context, _ requestcontext.RequestContext, sessionID uint64) (sessionentity.Session, error) {
+	if sessionID != r.session.SessionID {
+		return sessionentity.Session{}, interfaces.ErrNotFound
+	}
+	return r.session, nil
+}
+
+func (r *logoutSessionRepo) GetSessionByRefreshTokenHash(_ context.Context, _ requestcontext.RequestContext, hash string) (sessionentity.Session, error) {
+	r.refreshLookedUp = true
+	if r.lookupError != nil {
+		return sessionentity.Session{}, r.lookupError
+	}
+	if hash != r.refreshHash || !r.session.IsActive {
+		return sessionentity.Session{}, interfaces.ErrNotFound
+	}
+	return r.session, nil
+}
+
+func (r *logoutSessionRepo) LogoutSession(_ context.Context, _ requestcontext.RequestContext, sessionID uint64) (bool, error) {
+	r.revokedSessionID = sessionID
+	if r.revokeError != nil {
+		return false, r.revokeError
+	}
+	if sessionID != r.session.SessionID {
+		return false, interfaces.ErrNotFound
+	}
+	r.session.IsActive = false
+	return true, nil
+}
 
 func TestLoginRequestDTO_Normalize(t *testing.T) {
 	r := &loginRequestDTO{Username: "  u  ", Password: "p"}
@@ -115,5 +265,124 @@ func TestHandler_PostV1AuthRefresh_UsesAuthRateLimiter(t *testing.T) {
 	}
 	if !strings.Contains(rr.Body.String(), `"code":"rate_limited"`) {
 		t.Fatalf("body=%s", rr.Body.String())
+	}
+}
+
+func TestHandler_PostV1AuthRefresh_ConcurrentRequestsOnlySetWinnerCookies(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const refreshCookie = "refresh_cookie"
+	const presentedToken = "fixture-presented-token"
+	oldHash := fmt.Sprintf("%x", sha256.Sum256([]byte(presentedToken)))
+	repo := &refreshRaceRepo{
+		currentHash: oldHash,
+		ready:       make(chan struct{}, 2),
+		start:       make(chan struct{}),
+		sendWinner:  make(chan struct{}),
+	}
+	cfg := config.Config{
+		AuthAccessCookieName:   "access_cookie",
+		AuthRefreshCookieName:  refreshCookie,
+		AccessTokenTTLSeconds:  900,
+		RefreshTokenTTLSeconds: 3600,
+	}
+	handler := New(handlershared.NewContext(cfg, handlershared.Dependencies{
+		AuthUC: authuc.Usecase{
+			Sessions:    repo,
+			TokenSigner: authjwt.HS256Service{Secret: []byte("fixture-signing-secret")},
+			AccessTTL:   15 * time.Minute,
+			RefreshTTL:  time.Hour,
+		},
+	}))
+	router := gin.New()
+	router.POST("/v1/auth/refresh", handler.PostV1AuthRefresh)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	completed := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() {
+			rr := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/v1/auth/refresh", nil).WithContext(ctx)
+			req.AddCookie(&http.Cookie{Name: refreshCookie, Value: presentedToken})
+			router.ServeHTTP(rr, req)
+			completed <- rr
+		}()
+	}
+	for range 2 {
+		select {
+		case <-repo.ready:
+		case <-ctx.Done():
+			t.Fatal("both requests must reach the conditional update")
+		}
+	}
+	close(repo.start)
+
+	var loser *httptest.ResponseRecorder
+	select {
+	case loser = <-completed:
+	case <-ctx.Done():
+		t.Fatal("losing response did not finish")
+	}
+	if loser.Code != http.StatusConflict || len(loser.Result().Cookies()) != 0 || !strings.Contains(loser.Body.String(), `"code":"refresh_not_current"`) {
+		t.Fatalf("conflict status=%d cookie count=%d", loser.Code, len(loser.Result().Cookies()))
+	}
+	close(repo.sendWinner)
+	var winner *httptest.ResponseRecorder
+	select {
+	case winner = <-completed:
+	case <-ctx.Done():
+		t.Fatal("winning response did not finish")
+	}
+	cookies := winner.Result().Cookies()
+	if winner.Code != http.StatusOK || len(cookies) != 2 {
+		t.Fatalf("winner status=%d cookie count=%d", winner.Code, len(cookies))
+	}
+	var rotatedHash string
+	for _, cookie := range cookies {
+		if cookie.Name == refreshCookie {
+			rotatedHash = fmt.Sprintf("%x", sha256.Sum256([]byte(cookie.Value)))
+		}
+	}
+	if rotatedHash == oldHash || rotatedHash != repo.currentHash {
+		t.Fatal("winner refresh cookie must match the persisted replacement")
+	}
+}
+
+type refreshRaceRepo struct {
+	sessionrepo.RefreshRepository
+	mu          sync.Mutex
+	currentHash string
+	ready       chan struct{}
+	start       chan struct{}
+	sendWinner  chan struct{}
+}
+
+func (r *refreshRaceRepo) GetSessionByRefreshTokenHash(_ context.Context, _ requestcontext.RequestContext, hash string) (sessionentity.Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if hash != r.currentHash {
+		return sessionentity.Session{}, interfaces.ErrNotFound
+	}
+	return sessionentity.Session{SessionID: 42, UserID: 7, RoleID: 1, IsActive: true}, nil
+}
+
+func (r *refreshRaceRepo) RotateSessionRefreshTokenIfCurrent(ctx context.Context, _ requestcontext.RequestContext, sessionID uint64, expectedHash, refreshHash string, _ time.Time) (bool, error) {
+	r.ready <- struct{}{}
+	select {
+	case <-r.start:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	r.mu.Lock()
+	if sessionID != 42 || expectedHash != r.currentHash {
+		r.mu.Unlock()
+		return false, nil
+	}
+	r.currentHash = refreshHash
+	r.mu.Unlock()
+	select {
+	case <-r.sendWinner:
+		return true, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
 	}
 }

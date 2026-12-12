@@ -116,7 +116,7 @@ func (panicRecordingsRepo) GetRecording(context.Context, requestcontext.RequestC
 	panic("not used")
 }
 
-func (panicRecordingsRepo) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string) error {
+func (panicRecordingsRepo) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
 	panic("not used")
 }
 

@@ -7,6 +7,9 @@ import (
 
 var ErrLoginLocked = errors.New("login_locked")
 
+// ErrRefreshNotCurrent means the session changed before its refresh token could be rotated.
+var ErrRefreshNotCurrent = errors.New("refresh_not_current")
+
 type LoginLockedError struct {
 	RetryAfter time.Duration
 }

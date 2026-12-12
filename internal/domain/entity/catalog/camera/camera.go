@@ -11,6 +11,7 @@ import (
 type Camera struct {
 	ID                      uint64
 	DvrID                   uint64       `valid:"required"`
+	DvrName                 string       `valid:"-"`
 	Channel                 uint32       `valid:"range(0|2147483647)"`
 	Name                    string       `valid:"required,stringlength(1|100)"`
 	Description             string       `valid:"stringlength(0|255)"`

@@ -41,12 +41,13 @@ type ManualConversionPublisher struct {
 }
 
 type conversionJobPayload struct {
-	JobID          string `json:"job_id"`
-	MediaType      string `json:"media_type"`
-	MediaID        uint64 `json:"media_id"`
-	SourceFilePath string `json:"source_file_path"`
-	TargetFilePath string `json:"target_file_path"`
-	RequestedAt    string `json:"requested_at"`
+	JobID           string `json:"job_id"`
+	MediaType       string `json:"media_type"`
+	MediaID         uint64 `json:"media_id"`
+	SourceFilePath  string `json:"source_file_path"`
+	TargetFilePath  string `json:"target_file_path"`
+	SourceFrameRate string `json:"source_frame_rate,omitempty"`
+	RequestedAt     string `json:"requested_at"`
 }
 
 func NewManualConversionPublisher(cfg Config, logger *slog.Logger) *ManualConversionPublisher {
@@ -99,16 +100,16 @@ func (p *ManualConversionPublisher) Run(ctx context.Context) error {
 	}
 }
 
-func (p *ManualConversionPublisher) PublishRecording(ctx context.Context, recordingID uint64, sourceFilePath string) error {
-	body, err := encodePayload("recording", recordingID, sourceFilePath, time.Now().UTC())
+func (p *ManualConversionPublisher) PublishRecording(ctx context.Context, recordingID uint64, sourceFilePath, sourceFrameRate string) error {
+	body, err := encodePayload("recording", recordingID, sourceFilePath, sourceFrameRate, time.Now().UTC())
 	if err != nil {
 		return err
 	}
 	return p.publish(ctx, "convert.recording", body)
 }
 
-func (p *ManualConversionPublisher) PublishReplay(ctx context.Context, replaySessionID uint64, sourceFilePath string) error {
-	body, err := encodePayload("replay", replaySessionID, sourceFilePath, time.Now().UTC())
+func (p *ManualConversionPublisher) PublishReplay(ctx context.Context, replaySessionID uint64, sourceFilePath, sourceFrameRate string) error {
+	body, err := encodePayload("replay", replaySessionID, sourceFilePath, sourceFrameRate, time.Now().UTC())
 	if err != nil {
 		return err
 	}
@@ -182,7 +183,7 @@ func setupTopology(channel *amqp.Channel) error {
 	return nil
 }
 
-func encodePayload(mediaType string, mediaID uint64, sourceFilePath string, now time.Time) ([]byte, error) {
+func encodePayload(mediaType string, mediaID uint64, sourceFilePath, sourceFrameRate string, now time.Time) ([]byte, error) {
 	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
 	sourceFilePath = strings.TrimSpace(sourceFilePath)
 	if mediaType != "recording" && mediaType != "replay" {
@@ -198,12 +199,13 @@ func encodePayload(mediaType string, mediaID uint64, sourceFilePath string, now 
 	ext := filepath.Ext(sourceFilePath)
 	targetFilePath := strings.TrimSuffix(sourceFilePath, ext) + ".mp4"
 	payload := conversionJobPayload{
-		JobID:          uuid.NewString(),
-		MediaType:      mediaType,
-		MediaID:        mediaID,
-		SourceFilePath: sourceFilePath,
-		TargetFilePath: targetFilePath,
-		RequestedAt:    now.UTC().Format(time.RFC3339),
+		JobID:           uuid.NewString(),
+		MediaType:       mediaType,
+		MediaID:         mediaID,
+		SourceFilePath:  sourceFilePath,
+		TargetFilePath:  targetFilePath,
+		SourceFrameRate: sourceFrameRate,
+		RequestedAt:     now.UTC().Format(time.RFC3339),
 	}
 	return json.Marshal(payload)
 }

@@ -23,7 +23,16 @@ func (ctx *Context) ServePublicNoRateLimitJSON(c *gin.Context, routeName string,
 }
 
 func (ctx *Context) ServeAuthJSON(c *gin.Context, routeName, permission string, hfn middleware.JSONHandler) {
-	hh := ctx.Mw.WrapAuth(routeName, permission, jsonHandler(hfn))
+	ctx.serveAuthJSON(c, routeName, permission, hfn, nil)
+}
+
+// ServeAuthJSONWithFallback supports an alternate authentication flow for unauthorized requests.
+func (ctx *Context) ServeAuthJSONWithFallback(c *gin.Context, routeName, permission string, hfn, unauthorizedFallback middleware.JSONHandler) {
+	ctx.serveAuthJSON(c, routeName, permission, hfn, jsonHandler(unauthorizedFallback))
+}
+
+func (ctx *Context) serveAuthJSON(c *gin.Context, routeName, permission string, hfn middleware.JSONHandler, unauthorizedFallback http.Handler) {
+	hh := ctx.Mw.WrapAuthWithFallback(routeName, permission, jsonHandler(hfn), unauthorizedFallback)
 	r := c.Request
 	if strings.TrimSpace(r.Header.Get("Idempotency-Key")) != "" {
 		targets := make(map[string]string, len(c.Params))

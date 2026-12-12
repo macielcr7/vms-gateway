@@ -44,7 +44,7 @@ func (u Usecase) RequestReplayConversion(ctx context.Context, rctx requestcontex
 	}
 
 	if u.ManualConversionPublisher != nil {
-		_ = u.ManualConversionPublisher.PublishReplay(ctx, current.ID, current.FilePath)
+		_ = u.ManualConversionPublisher.PublishReplay(ctx, current.ID, current.FilePath, current.SourceFrameRate)
 	}
 
 	queued, err := u.ReplaySessions.GetReplaySession(ctx, rctx, replaySessionID)

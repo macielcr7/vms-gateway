@@ -3,6 +3,8 @@ package camera
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,9 +73,13 @@ func (allowRBAC) HasPermission(context.Context, requestcontext.RequestContext, u
 
 type cameraRepoStub struct {
 	updateFn func(ctx context.Context, rctx requestcontext.RequestContext, cameraID uint64, patch cameraentity.CameraPatch) (cameraentity.Camera, error)
+	listFn   func() ([]cameraentity.Camera, pagination.Meta, error)
 }
 
 func (s cameraRepoStub) ListCameras(context.Context, requestcontext.RequestContext, pagination.Pagination, uint64, cameraentity.CameraStatus, uint32) ([]cameraentity.Camera, pagination.Meta, error) {
+	if s.listFn != nil {
+		return s.listFn()
+	}
 	return nil, pagination.Meta{}, nil
 }
 func (s cameraRepoStub) GetCamera(context.Context, requestcontext.RequestContext, uint64) (cameraentity.Camera, error) {
@@ -97,6 +103,76 @@ func (s cameraRepoStub) ListCamerasByDvr(context.Context, requestcontext.Request
 
 var _ camerarepo.Repository = cameraRepoStub{}
 var _ interfaces.AccessTokenVerifier = tokenVerifierStub{}
+
+type cameraListRBAC struct {
+	allowDvr bool
+	failDvr  bool
+	calls    []string
+}
+
+func (r *cameraListRBAC) HasPermission(_ context.Context, _ requestcontext.RequestContext, _ uint64, permission string, _ time.Time) (bool, error) {
+	r.calls = append(r.calls, permission)
+	if permission == "cameras.read" {
+		return true, nil
+	}
+	if permission == "dvrs.read" && r.failDvr {
+		return false, errors.New("rbac unavailable")
+	}
+	return permission == "dvrs.read" && r.allowDvr, nil
+}
+
+func TestListCamerasIncludesDvrNamesOnlyWithPermission(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name      string
+		allowDvr  bool
+		failDvr   bool
+		wantNames bool
+	}{
+		{name: "allowed", allowDvr: true, wantNames: true},
+		{name: "denied"},
+		{name: "lookup failure", failDvr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listCalls := 0
+			repo := cameraRepoStub{listFn: func() ([]cameraentity.Camera, pagination.Meta, error) {
+				listCalls++
+				items := make([]cameraentity.Camera, 20)
+				for i := range items {
+					items[i] = cameraentity.Camera{ID: uint64(i + 1), DvrID: uint64(i + 101), DvrName: fmt.Sprintf("DVR %d", i+1), Name: fmt.Sprintf("Camera %d", i+1), Status: cameraentity.CameraStatusActive}
+				}
+				return items, pagination.Meta{Page: 1, PerPage: 20, Total: 20}, nil
+			}}
+			rbac := &cameraListRBAC{allowDvr: tc.allowDvr, failDvr: tc.failDvr}
+			deps := shared.Dependencies{CatalogUC: cataloguc.Usecase{Cameras: repo}, TokenVerifier: tokenVerifierStub{}, AuthSessions: sessionRepoStub{}, RBAC: rbac}
+			handlerCtx := shared.NewContext(config.Config{}, deps)
+			rr := httptest.NewRecorder()
+			ginCtx, _ := gin.CreateTestContext(rr)
+			ginCtx.Request = httptest.NewRequest(http.MethodGet, "/v1/database/cameras", nil)
+			ginCtx.Request.Header.Set("Authorization", "Bearer test-token")
+			New(handlerCtx).GetV1DatabaseCameras(ginCtx, openapi.GetV1DatabaseCamerasParams{})
+
+			if rr.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+			}
+			var response openapi.CameraListResponse
+			if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			if listCalls != 1 || len(response.Items) != 20 || len(rbac.calls) != 2 || rbac.calls[0] != "cameras.read" || rbac.calls[1] != "dvrs.read" {
+				t.Fatalf("listCalls=%d items=%d permission checks=%v", listCalls, len(response.Items), rbac.calls)
+			}
+			for i, item := range response.Items {
+				if tc.wantNames && (item.DvrName == nil || *item.DvrName != fmt.Sprintf("DVR %d", i+1)) {
+					t.Fatalf("item %d dvr_name=%v", i, item.DvrName)
+				}
+				if !tc.wantNames && item.DvrName != nil {
+					t.Fatalf("item %d leaked dvr_name=%q", i, *item.DvrName)
+				}
+			}
+		})
+	}
+}
 
 func TestPatchV1DatabaseCamerasId_AcceptsStreamTypeSub(t *testing.T) {
 	t.Parallel()

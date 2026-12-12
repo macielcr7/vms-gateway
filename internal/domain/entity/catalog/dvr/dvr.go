@@ -13,6 +13,7 @@ type Dvr struct {
 	Name            string `valid:"required,stringlength(1|100)"`
 	Description     string `valid:"stringlength(0|255)"`
 	CondominiumID   uint64
+	CondominiumName string    `valid:"-"`
 	IPAddress       string    `valid:"required,ip,stringlength(1|45)"`
 	Port            uint32    `valid:"range(1|65535)"`
 	Username        string    `valid:"required,stringlength(1|50)"`

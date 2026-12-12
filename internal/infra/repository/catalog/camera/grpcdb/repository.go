@@ -46,6 +46,7 @@ func (r *Repository) ListCameras(ctx context.Context, rctx requestcontext.Reques
 		out = append(out, camera.Camera{
 			ID:                      it.Id,
 			DvrID:                   it.DvrId,
+			DvrName:                 it.GetDvrName(),
 			Channel:                 it.Channel,
 			Name:                    it.Name,
 			Description:             it.Description,

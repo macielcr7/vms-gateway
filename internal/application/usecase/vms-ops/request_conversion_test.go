@@ -44,7 +44,7 @@ func (s *recordingRepoStub) GetRecording(_ context.Context, _ requestcontext.Req
 	item.ConversionStatus = "queued"
 	return item, nil
 }
-func (s *recordingRepoStub) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string) error {
+func (s *recordingRepoStub) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
 	panic("unexpected call")
 }
 func (s *recordingRepoStub) SetReplacementRecording(context.Context, requestcontext.RequestContext, uint64, uint64) error {
@@ -88,7 +88,7 @@ func (s *replayRepoStub) GetReplaySession(_ context.Context, _ requestcontext.Re
 	item.ConversionStatus = "queued"
 	return item, nil
 }
-func (s *replayRepoStub) UpdateReplaySessionStatus(context.Context, requestcontext.RequestContext, uint64, string, string) error {
+func (s *replayRepoStub) UpdateReplaySessionStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
 	panic("unexpected call")
 }
 func (s *replayRepoStub) ResetReplaySessionForRecover(context.Context, requestcontext.RequestContext, uint64) error {
@@ -101,18 +101,21 @@ func (s *replayRepoStub) UpdateReplaySessionConversion(_ context.Context, _ requ
 }
 
 type publisherStub struct {
-	recordingCalls int
-	replayCalls    int
-	err            error
+	recordingCalls  int
+	replayCalls     int
+	err             error
+	sourceFrameRate string
 }
 
-func (s *publisherStub) PublishRecording(context.Context, uint64, string) error {
+func (s *publisherStub) PublishRecording(_ context.Context, _ uint64, _, sourceFrameRate string) error {
 	s.recordingCalls++
+	s.sourceFrameRate = sourceFrameRate
 	return s.err
 }
 
-func (s *publisherStub) PublishReplay(context.Context, uint64, string) error {
+func (s *publisherStub) PublishReplay(_ context.Context, _ uint64, _, sourceFrameRate string) error {
 	s.replayCalls++
+	s.sourceFrameRate = sourceFrameRate
 	return s.err
 }
 
@@ -123,6 +126,7 @@ func TestRequestRecordingConversion_QueuesAndPublishes(t *testing.T) {
 			Status:           "completed",
 			FilePath:         "recordings/9.dav",
 			ConversionStatus: "pending",
+			SourceFrameRate:  "30000/1001",
 		},
 		updated: true,
 	}
@@ -146,6 +150,9 @@ func TestRequestRecordingConversion_QueuesAndPublishes(t *testing.T) {
 	if publisher.recordingCalls != 1 {
 		t.Fatalf("recordingCalls=%d want 1", publisher.recordingCalls)
 	}
+	if publisher.sourceFrameRate != "30000/1001" {
+		t.Fatalf("sourceFrameRate=%q want 30000/1001", publisher.sourceFrameRate)
+	}
 }
 
 func TestManualRequeuePreservesGenerationAndSurvivesPublishFailure(t *testing.T) {
@@ -160,10 +167,13 @@ func TestManualRequeuePreservesGenerationAndSurvivesPublishFailure(t *testing.T)
 				}
 				return
 			}
-			repo := &replayRepoStub{item: replaysessionentity.ReplaySession{ID: 15, Status: "completed", FilePath: "replays/15.dav", ConversionStatus: "skipped", ConversionGeneration: 21}, updated: true}
+			repo := &replayRepoStub{item: replaysessionentity.ReplaySession{ID: 15, Status: "completed", FilePath: "replays/15.dav", ConversionStatus: "skipped", ConversionGeneration: 21, SourceFrameRate: "12/1"}, updated: true}
 			out, err := (Usecase{ReplaySessions: repo, ReplayConversions: repo, ManualConversionPublisher: publisher}).RequestReplayConversion(context.Background(), requestcontext.RequestContext{}, 15)
 			if err != nil || out.ConversionStatus != "queued" || repo.updatePatch.ExpectedConversionGeneration == nil || *repo.updatePatch.ExpectedConversionGeneration != 21 || publisher.replayCalls != 1 {
 				t.Fatalf("out=%+v patch=%+v err=%v", out, repo.updatePatch, err)
+			}
+			if publisher.sourceFrameRate != "12/1" {
+				t.Fatalf("sourceFrameRate=%q want 12/1", publisher.sourceFrameRate)
 			}
 		})
 	}

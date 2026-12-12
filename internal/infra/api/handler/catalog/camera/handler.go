@@ -111,8 +111,13 @@ func (h Handler) GetV1DatabaseCameras(c *gin.Context, params openapi.GetV1Databa
 		}
 
 		out := make([]openapi.Camera, 0, len(items))
+		includeDvrNames := len(items) > 0 && h.ctx.HasOptionalPermission(r, "dvrs.read")
 		for _, it := range items {
-			out = append(out, toOpenAPICamera(it))
+			mapped := toOpenAPICamera(it)
+			if includeDvrNames {
+				mapped.DvrName = shared.StringPtrIfNonEmpty(it.DvrName)
+			}
+			out = append(out, mapped)
 		}
 
 		return http.StatusOK, openapi.CameraListResponse{

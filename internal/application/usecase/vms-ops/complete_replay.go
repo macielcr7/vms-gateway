@@ -11,6 +11,7 @@ import (
 type CompleteReplayInput struct {
 	ReplaySessionID uint64
 	Status          string
+	SourceFrameRate string
 }
 
 func (u Usecase) CompleteReplay(ctx context.Context, rctx requestcontext.RequestContext, input CompleteReplayInput) error {
@@ -28,14 +29,16 @@ func (u Usecase) CompleteReplay(ctx context.Context, rctx requestcontext.Request
 
 	var existing replaysessionentity.ReplaySession
 	existingLoaded := false
+	sourceFrameRate := input.SourceFrameRate
 	if status == terminalStatusFailed {
+		sourceFrameRate = ""
 		if current, err := u.ReplaySessions.GetReplaySession(ctx, rctx, input.ReplaySessionID); err == nil {
 			existing = current
 			existingLoaded = true
 		}
 	}
 
-	if err := u.ReplaySessions.UpdateReplaySessionStatus(ctx, rctx, input.ReplaySessionID, status, ""); err != nil {
+	if err := u.ReplaySessions.UpdateReplaySessionStatus(ctx, rctx, input.ReplaySessionID, status, "", sourceFrameRate); err != nil {
 		return err
 	}
 	if status == terminalStatusFailed {
