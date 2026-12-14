@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	recordingscheduleentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording_schedule"
 	"github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
@@ -31,6 +32,8 @@ func (r *Repository) ListRecordingSchedules(ctx context.Context, rctx requestcon
 		ScheduleId: filter.ScheduleID,
 		DvrId:      filter.DvrID,
 		CameraId:   filter.CameraID,
+		From:       grpcdbshared.TimeToTsOptional(filter.From),
+		To:         grpcdbshared.TimeToTsOptional(filter.To),
 		Status:     filter.Status,
 	}
 	if filter.Enabled != nil {
@@ -41,11 +44,32 @@ func (r *Repository) ListRecordingSchedules(ctx context.Context, rctx requestcon
 		return nil, pagination.Meta{}, grpcdbshared.MapGRPCError(err)
 	}
 
+	withRuns := filter.From != nil || filter.To != nil
+	if withRuns && !resp.GetTimeWindowApplied() {
+		return nil, pagination.Meta{}, interfaces.ErrUnavailable
+	}
 	items := make([]recordingscheduleentity.RecordingSchedule, 0, len(resp.GetItems()))
 	for _, item := range resp.GetItems() {
 		mapped, mapErr := mapRecordingSchedule(item)
 		if mapErr != nil {
 			return nil, pagination.Meta{}, mapErr
+		}
+		if withRuns {
+			if mapped.CameraID != filter.CameraID {
+				return nil, pagination.Meta{}, interfaces.ErrUnavailable
+			}
+			mapped.Runs = make([]recordingscheduleentity.Run, 0, len(item.GetRuns()))
+			mapped.RunsTruncated = item.GetRunsTruncated()
+			for _, run := range item.GetRuns() {
+				start := run.GetScheduledStart()
+				if !start.IsValid() || filter.From == nil || filter.To == nil || start.AsTime().Before(*filter.From) || !start.AsTime().Before(*filter.To) {
+					return nil, pagination.Meta{}, interfaces.ErrUnavailable
+				}
+				mapped.Runs = append(mapped.Runs, recordingscheduleentity.Run{
+					ScheduledStart: start.AsTime(), RecordingID: run.GetRecordingId(),
+					Outcome: run.GetOutcome(), OutcomeReason: run.GetOutcomeReason(),
+				})
+			}
 		}
 		items = append(items, mapped)
 	}

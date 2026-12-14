@@ -20,14 +20,15 @@ type SSOIdentity struct {
 }
 
 type SSOProviderConfig struct {
-	ID           string
-	Name         string
-	Type         string
-	IssuerURL    string
-	ClientID     string
-	ClientSecret string
-	RedirectURL  string
-	Scopes       []string
+	ID                  string
+	Name                string
+	Type                string
+	IssuerURL           string
+	ClientID            string
+	ClientSecret        string
+	RedirectURL         string
+	Scopes              []string
+	AllowedEmailDomains []string
 }
 
 type SSOProvider interface {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
+	cameragroupentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/camera_group"
 	bindingentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording_policy_binding"
 	recordingprofile "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording_profile"
 	recordingscheduleentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording_schedule"
@@ -198,6 +199,16 @@ func (u Usecase) ApplyRecordingProfileToCameraGroup(
 	groupID uint64,
 	profileID uint64,
 ) (CameraGroupRecordingScheduleBatchResult, error) {
+	return u.applyRecordingProfileToCameraGroup(ctx, rctx, groupID, profileID, nil)
+}
+
+func (u Usecase) applyRecordingProfileToCameraGroup(
+	ctx context.Context,
+	rctx requestcontext.RequestContext,
+	groupID uint64,
+	profileID uint64,
+	group *cameragroupentity.CameraGroup,
+) (CameraGroupRecordingScheduleBatchResult, error) {
 	if groupID == 0 || profileID == 0 {
 		return CameraGroupRecordingScheduleBatchResult{}, interfaces.ErrInvalidArgument
 	}
@@ -212,7 +223,7 @@ func (u Usecase) ApplyRecordingProfileToCameraGroup(
 		return CameraGroupRecordingScheduleBatchResult{}, interfaces.ErrNotFound
 	}
 
-	result, err := u.ApplyCameraGroupRecordingSchedule(ctx, rctx, groupID, CameraGroupRecordingScheduleBatchParams{
+	params := CameraGroupRecordingScheduleBatchParams{
 		ScheduleName:  item.Name,
 		ProfileID:     item.ID,
 		RetentionDays: item.RetentionDays,
@@ -221,7 +232,16 @@ func (u Usecase) ApplyRecordingProfileToCameraGroup(
 		EndTime:       item.EndTime,
 		DaysOfWeek:    append([]uint32(nil), item.DaysOfWeek...),
 		Status:        item.Status,
-	})
+	}
+	var result CameraGroupRecordingScheduleBatchResult
+	if group != nil {
+		if !isValidCameraGroupRecordingScheduleBatchParams(params) {
+			return CameraGroupRecordingScheduleBatchResult{}, interfaces.ErrInvalidArgument
+		}
+		result, err = u.applyCameraGroupRecordingSchedule(ctx, rctx, *group, params)
+	} else {
+		result, err = u.ApplyCameraGroupRecordingSchedule(ctx, rctx, groupID, params)
+	}
 	if err != nil {
 		return CameraGroupRecordingScheduleBatchResult{}, err
 	}

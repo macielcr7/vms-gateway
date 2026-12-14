@@ -33,7 +33,7 @@ func (r *mixedBatchRecordings) CreateRecording(_ context.Context, _ requestconte
 	return recording.Recording{ID: 100 + cameraID, FilePath: "recording"}, nil
 }
 
-func (r *mixedBatchRecordings) UpdateRecordingStatus(_ context.Context, _ requestcontext.RequestContext, id uint64, status, message, _ string) error {
+func (r *mixedBatchRecordings) UpdateRecordingStatus(_ context.Context, _ requestcontext.RequestContext, id uint64, status, message, _ string, _ *uint64) error {
 	r.updates <- mixedBatchUpdate{id: id, status: status, message: message}
 	return nil
 }

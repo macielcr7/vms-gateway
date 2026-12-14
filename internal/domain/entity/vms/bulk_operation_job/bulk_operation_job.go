@@ -20,6 +20,7 @@ type Job struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Items           []JobItem
+	ItemsPaginated  bool
 }
 
 type JobItem struct {

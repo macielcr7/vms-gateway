@@ -12,14 +12,55 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func (r *Repository) ListDeviceHealthEvents(ctx context.Context, rctx requestcontext.RequestContext, filter devicehealtheventrepo.ListFilter) ([]devicehealthevententity.Event, error) {
+func (r *Repository) ReportDeviceConnectivity(ctx context.Context, rctx requestcontext.RequestContext, signal devicehealtheventrepo.Signal) (uint32, error) {
+	req := &systempb.ReportDeviceConnectivityRequest{
+		Context: grpcdbshared.ToCommonRequestContext(rctx),
+		DvrId:   signal.DvrID, CameraId: signal.CameraID, Channel: signal.Channel, ObservedAt: timestamppb.New(signal.ObservedAt.UTC()),
+	}
+	report := r.client.System.ReportDeviceConnectivity
+	if q := signal.Quality; q != nil {
+		// A legacy server must reject a negative sample instead of treating it as connectivity.
+		report = r.client.System.ReportDeviceVideoQuality
+		req.Quality = &systempb.VideoQuality{State: q.State, Profile: q.Profile, Mode: q.Mode, Fps: q.FPS, BitrateKbps: q.BitrateKbps, DroppedPackets: q.DroppedPackets, WindowMs: q.WindowMS}
+	}
+	resp, err := report(ctx, req)
+	if err != nil {
+		return 0, grpcdbshared.MapGRPCError(err)
+	}
+	return resp.GetResolvedCount(), nil
+}
+
+func (r *Repository) ReportDeviceStorage(ctx context.Context, rctx requestcontext.RequestContext, signal devicehealtheventrepo.StorageSignal) (uint32, error) {
+	channels := make([]*systempb.StorageChannel, 0, len(signal.Channels))
+	for _, channel := range signal.Channels {
+		channels = append(channels, &systempb.StorageChannel{
+			Channel: channel.Channel, Recording: channel.Recording, Expected: channel.Expected,
+		})
+	}
+	resp, err := r.client.System.ReportDeviceStorage(ctx, &systempb.ReportDeviceStorageRequest{
+		Context:    grpcdbshared.ToCommonRequestContext(rctx),
+		DvrId:      signal.DvrID,
+		ObservedAt: timestamppb.New(signal.Storage.ObservedAt.UTC()),
+		Storage: &systempb.DeviceStorage{
+			State: signal.Storage.State, DiskCount: signal.Storage.DiskCount, FailedDisks: signal.Storage.FailedDisks,
+			Channels: channels,
+		},
+	})
+	if err != nil {
+		return 0, grpcdbshared.MapGRPCError(err)
+	}
+	return resp.GetResolvedCount(), nil
+}
+
+func (r *Repository) ListDeviceHealthEvents(ctx context.Context, rctx requestcontext.RequestContext, filter devicehealtheventrepo.ListFilter) (devicehealtheventrepo.Page, error) {
 	req := &systempb.ListSystemDeviceHealthEventsRequest{
-		Context:      grpcdbshared.ToCommonRequestContext(rctx),
-		ResourceType: filter.ResourceType,
-		ResourceId:   filter.ResourceID,
-		Severity:     severityPtrToProto(filter.Severity),
-		Limit:        filter.Limit,
-		Offset:       filter.Offset,
+		IncludeAvailability: filter.IncludeAvailability,
+		Context:             grpcdbshared.ToCommonRequestContext(rctx),
+		ResourceType:        filter.ResourceType,
+		ResourceId:          filter.ResourceID,
+		Severity:            severityPtrToProto(filter.Severity),
+		Limit:               filter.Limit,
+		Offset:              filter.Offset,
 	}
 	if filter.State != nil {
 		value := string(*filter.State)
@@ -38,7 +79,7 @@ func (r *Repository) ListDeviceHealthEvents(ctx context.Context, rctx requestcon
 
 	resp, err := r.client.System.ListSystemDeviceHealthEvents(ctx, req)
 	if err != nil {
-		return nil, grpcdbshared.MapGRPCError(err)
+		return devicehealtheventrepo.Page{}, grpcdbshared.MapGRPCError(err)
 	}
 
 	out := make([]devicehealthevententity.Event, 0, len(resp.GetItems()))
@@ -48,11 +89,27 @@ func (r *Repository) ListDeviceHealthEvents(ctx context.Context, rctx requestcon
 		}
 		mapped, err := toDomainDeviceHealthEvent(item)
 		if err != nil {
-			return nil, err
+			return devicehealtheventrepo.Page{}, err
 		}
 		out = append(out, mapped)
 	}
-	return out, nil
+	page := devicehealtheventrepo.Page{Items: out}
+	if a := resp.GetAvailability(); a != nil && filter.IncludeAvailability {
+		page.Availability = &devicehealtheventrepo.Availability{
+			IncidentCount: a.IncidentCount, RepeatCount: a.RepeatCount, ResolvedCount: a.ResolvedCount, MeanResolutionSeconds: a.MeanResolutionSeconds,
+			SampleCount: a.SampleCount, ValidSampleCount: a.ValidSampleCount, NoVideoCount: a.NoVideoCount, FrozenCount: a.FrozenCount,
+			DroppedPackets: a.DroppedPackets, SampledAvailabilityPercent: a.SampledAvailabilityPercent, QualityPartial: a.QualityPartial,
+		}
+		if a.GetLastFailureAt().IsValid() {
+			t := a.LastFailureAt.AsTime()
+			page.Availability.LastFailureAt = &t
+		}
+		if a.GetLastResolutionAt().IsValid() {
+			t := a.LastResolutionAt.AsTime()
+			page.Availability.LastResolutionAt = &t
+		}
+	}
+	return page, nil
 }
 
 func toDomainDeviceHealthEvent(in *systempb.SystemDeviceHealthEvent) (devicehealthevententity.Event, error) {

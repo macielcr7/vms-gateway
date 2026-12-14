@@ -33,7 +33,7 @@ func (s *recordingListRepoSpy) GetRecording(context.Context, requestcontext.Requ
 	panic("unexpected call to GetRecording")
 }
 
-func (s *recordingListRepoSpy) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
+func (s *recordingListRepoSpy) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string, *uint64) error {
 	panic("unexpected call to UpdateRecordingStatus")
 }
 

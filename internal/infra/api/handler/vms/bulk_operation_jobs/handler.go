@@ -52,16 +52,44 @@ func (h Handler) GetV1VmsBulkOperationJobs(c *gin.Context, params openapi.GetV1V
 	})
 }
 
-func (h Handler) GetV1VmsBulkOperationJobsJobId(c *gin.Context, jobId int64) {
+func (h Handler) GetV1VmsBulkOperationJobsJobId(c *gin.Context, jobId int64, params openapi.GetV1VmsBulkOperationJobsJobIdParams) {
 	h.ctx.ServeAuthJSON(c, "gateway.bulk_operation_jobs.get", "cameras.write", func(r *http.Request) (int, any, *middleware.HTTPError) {
 		if jobId <= 0 {
 			return 0, nil, &middleware.HTTPError{Status: http.StatusBadRequest, Code: "bad_request", Message: "job_id must be greater than 0"}
 		}
-		item, err := h.ctx.Deps.VmsUC.GetBulkOperationJob(r.Context(), middleware.RequestContext(r), uint64(jobId))
+		item, err := h.ctx.Deps.VmsUC.GetBulkOperationJob(r.Context(), middleware.RequestContext(r), uint64(jobId), params.SummaryOnly != nil && *params.SummaryOnly)
 		if err != nil {
 			return 0, nil, middleware.MapError(err)
 		}
 		return http.StatusOK, openapi.BulkOperationJobResponse{Data: ToOpenAPIBulkOperationJob(item)}, nil
+	})
+}
+
+func (h Handler) GetV1VmsBulkOperationJobsJobIdItems(c *gin.Context, jobId int64, params openapi.GetV1VmsBulkOperationJobsJobIdItemsParams) {
+	h.ctx.ServeAuthJSON(c, "gateway.bulk_operation_jobs.items", "cameras.write", func(r *http.Request) (int, any, *middleware.HTTPError) {
+		if jobId <= 0 {
+			return 0, nil, &middleware.HTTPError{Status: http.StatusBadRequest, Code: "bad_request", Message: "job_id must be greater than 0"}
+		}
+		var limit uint32
+		if params.Limit != nil {
+			if *params.Limit < 1 || *params.Limit > 50 {
+				return 0, nil, &middleware.HTTPError{Status: http.StatusBadRequest, Code: "bad_request", Message: "limit must be between 1 and 50"}
+			}
+			limit = uint32(*params.Limit)
+		}
+		page, err := h.ctx.Deps.VmsUC.ListBulkOperationJobItems(r.Context(), middleware.RequestContext(r), uint64(jobId), uint64Value(params.AfterItemId), limit)
+		if err != nil {
+			return 0, nil, middleware.MapError(err)
+		}
+		out := openapi.BulkOperationJobItemPage{Items: make([]openapi.BulkOperationJobItem, 0, len(page.Items))}
+		for _, item := range page.Items {
+			out.Items = append(out.Items, toOpenAPIBulkOperationJobItem(item))
+		}
+		if page.NextAfterItemID != 0 {
+			cursor := int64(page.NextAfterItemID)
+			out.NextAfterItemId = &cursor
+		}
+		return http.StatusOK, out, nil
 	})
 }
 
@@ -98,6 +126,9 @@ func ToOpenAPIBulkOperationJob(item bulkjobentity.Job) openapi.BulkOperationJob 
 			items = append(items, toOpenAPIBulkOperationJobItem(current))
 		}
 		out.Items = &items
+	}
+	if item.ItemsPaginated {
+		out.ItemsPaginated = &item.ItemsPaginated
 	}
 	return out
 }

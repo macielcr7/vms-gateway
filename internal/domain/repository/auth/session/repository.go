@@ -9,7 +9,7 @@ import (
 )
 
 type Repository interface {
-	CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error)
+	CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID, authGeneration uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error)
 	GetSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (sessionentity.Session, error)
 	GetSessionByRefreshTokenHash(ctx context.Context, rctx requestcontext.RequestContext, refreshTokenHash string) (sessionentity.Session, error)
 	LogoutSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (bool, error)

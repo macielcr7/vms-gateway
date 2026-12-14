@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	vmsopsuc "github.com/macielcr7/vms-gateway/internal/application/usecase/vms-ops"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording"
@@ -95,6 +96,7 @@ func mapRecordingEntity(item *mediapb.Recording) (recording.Recording, error) {
 		UserID:                 item.UserId,
 		FilePath:               item.FilePath,
 		Mp4FilePath:            item.Mp4FilePath,
+		Mp4DurationSeconds:     grpcdbshared.MeasuredMP4Duration(item.GetMp4DurationSeconds()),
 		DurationSeconds:        item.DurationSeconds,
 		StartTime:              grpcdbshared.TsToTime(item.StartTime),
 		EndTime:                grpcdbshared.TsToTime(item.EndTime),
@@ -103,9 +105,11 @@ func mapRecordingEntity(item *mediapb.Recording) (recording.Recording, error) {
 		ConversionStatus:       toPortsConversionStatus(item.ConversionStatus),
 		ConversionGeneration:   item.ConversionGeneration,
 		SourceFrameRate:        item.GetSourceFrameRate(),
+		CapturedDurationMS:     item.CapturedDurationMs,
 		StatusMessage:          item.StatusMessage,
 		ReplacementRecordingID: item.ReplacementRecordingId,
 		RootRecordingID:        item.RootRecordingId,
+		ContinuationGeneration: item.GetContinuationGeneration(),
 	}, nil
 }
 
@@ -132,11 +136,18 @@ func (r *Repository) ListRecordings(ctx context.Context, rctx requestcontext.Req
 		DvrId:    filter.DvrID,
 		CameraId: filter.CameraID,
 		Status:   status,
+		From:     grpcdbshared.TimeToTsOptional(filter.From),
+		To:       grpcdbshared.TimeToTsOptional(filter.To),
 	})
 	if err != nil {
 		return nil, domainpagination.Meta{}, grpcdbshared.MapGRPCError(err)
 	}
 
+	// Older servers ignore unknown protobuf fields and return an unfiltered
+	// total. Never present their result as a valid timeline, even on empty pages.
+	if (filter.From != nil || filter.To != nil) && !resp.GetTimeWindowApplied() {
+		return nil, domainpagination.Meta{}, interfaces.ErrUnavailable
+	}
 	items := make([]recording.Recording, 0, len(resp.GetItems()))
 	for _, item := range resp.GetItems() {
 		mapped, mapErr := mapRecordingEntity(item)
@@ -178,32 +189,49 @@ func (r *Repository) GetRecording(ctx context.Context, rctx requestcontext.Reque
 	return mapRecordingEntity(resp.GetRecording())
 }
 
-func (r *Repository) UpdateRecordingStatus(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, status, statusMessage, sourceFrameRate string) error {
-	var st commonpb.RecordingStatus
-	switch status {
-	case "pending":
-		st = commonpb.RecordingStatus_RECORDING_STATUS_PENDING
-	case "processing":
-		st = commonpb.RecordingStatus_RECORDING_STATUS_PROCESSING
-	case "completed":
-		st = commonpb.RecordingStatus_RECORDING_STATUS_COMPLETED
-	case "failed":
-		st = commonpb.RecordingStatus_RECORDING_STATUS_FAILED
-	default:
-		st = commonpb.RecordingStatus_RECORDING_STATUS_UNSPECIFIED
-	}
-
+func (r *Repository) UpdateRecordingStatus(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, status, statusMessage, sourceFrameRate string, capturedDurationMS *uint64) error {
+	st := toCommonRecordingStatus(status)
 	req := &mediapb.UpdateRecordingRequest{
 		Context:       grpcdbshared.ToCommonRequestContext(rctx),
 		RecordingId:   recordingID,
 		Status:        &st,
 		StatusMessage: &statusMessage,
 	}
+	req.CapturedDurationMs = capturedDurationMS
 	if sourceFrameRate != "" {
 		req.SourceFrameRate = &sourceFrameRate
 	}
 	_, err := r.client.Media.UpdateRecording(ctx, req)
 	return grpcdbshared.MapGRPCError(err)
+}
+
+func toCommonRecordingStatus(status string) commonpb.RecordingStatus {
+	switch status {
+	case "pending":
+		return commonpb.RecordingStatus_RECORDING_STATUS_PENDING
+	case "processing":
+		return commonpb.RecordingStatus_RECORDING_STATUS_PROCESSING
+	case "completed":
+		return commonpb.RecordingStatus_RECORDING_STATUS_COMPLETED
+	case "failed":
+		return commonpb.RecordingStatus_RECORDING_STATUS_FAILED
+	default:
+		return commonpb.RecordingStatus_RECORDING_STATUS_UNSPECIFIED
+	}
+}
+
+func (r *Repository) UpdateRecordingContinuation(ctx context.Context, rctx requestcontext.RequestContext, recordingID, generation uint64, startToken, status, message, sourceFrameRate string, capturedDurationMS *uint64) (bool, bool, error) {
+	resp, err := r.client.Media.UpdateRecordingContinuation(ctx, &mediapb.UpdateRecordingContinuationRequest{
+		Context:                grpcdbshared.ToCommonRequestContext(rctx),
+		RecordingId:            recordingID,
+		ContinuationGeneration: generation,
+		StartToken:             startToken,
+		Status:                 toCommonRecordingStatus(status),
+		StatusMessage:          message,
+		SourceFrameRate:        sourceFrameRate,
+		CapturedDurationMs:     capturedDurationMS,
+	})
+	return resp.GetAccepted(), resp.GetChanged(), grpcdbshared.MapGRPCError(err)
 }
 
 func (r *Repository) UpdateRecordingConversion(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, patch vmsopsuc.ConversionUpdatePatch) (bool, error) {
@@ -234,14 +262,20 @@ func (r *Repository) UpdateRecordingConversion(ctx context.Context, rctx request
 	return resp.GetUpdated(), nil
 }
 
-func (r *Repository) SetReplacementRecording(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, replacementRecordingID uint64) error {
-	req := &mediapb.UpdateRecordingRequest{
-		Context:                grpcdbshared.ToCommonRequestContext(rctx),
-		RecordingId:            recordingID,
-		ReplacementRecordingId: &replacementRecordingID,
+func (r *Repository) ReserveRecordingContinuation(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, minSeconds uint32) (recordingrepo.ContinuationReservation, error) {
+	resp, err := r.client.Media.ReserveRecordingContinuation(ctx, &mediapb.ReserveRecordingContinuationRequest{
+		Context: grpcdbshared.ToCommonRequestContext(rctx), RecordingId: recordingID, MinSeconds: minSeconds,
+	})
+	if err != nil {
+		return recordingrepo.ContinuationReservation{}, grpcdbshared.MapGRPCError(err)
 	}
-	_, err := r.client.Media.UpdateRecording(ctx, req)
-	return grpcdbshared.MapGRPCError(err)
+	out := recordingrepo.ContinuationReservation{
+		Claimed: resp.GetClaimed(), RemainingSeconds: resp.GetRemainingSeconds(), Message: resp.GetMessage(),
+	}
+	if resp.GetRecording() != nil {
+		out.Recording, err = mapRecordingEntity(resp.GetRecording())
+	}
+	return out, err
 }
 
 func toCommonConversionStatus(value string) (commonpb.ConversionStatus, bool) {
@@ -261,14 +295,4 @@ func toCommonConversionStatus(value string) (commonpb.ConversionStatus, bool) {
 	default:
 		return commonpb.ConversionStatus_CONVERSION_STATUS_UNSPECIFIED, false
 	}
-}
-
-func (r *Repository) SetRootRecording(ctx context.Context, rctx requestcontext.RequestContext, recordingID uint64, rootRecordingID uint64) error {
-	req := &mediapb.UpdateRecordingRequest{
-		Context:         grpcdbshared.ToCommonRequestContext(rctx),
-		RecordingId:     recordingID,
-		RootRecordingId: &rootRecordingID,
-	}
-	_, err := r.client.Media.UpdateRecording(ctx, req)
-	return grpcdbshared.MapGRPCError(err)
 }

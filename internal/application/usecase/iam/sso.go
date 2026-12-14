@@ -2,6 +2,7 @@ package iam
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -40,6 +41,9 @@ func (u Usecase) UpsertIdentityProvider(ctx context.Context, rctx requestcontext
 	in.IssuerURL = strings.TrimSpace(in.IssuerURL)
 	in.ClientID = strings.TrimSpace(in.ClientID)
 	in.RedirectURL = strings.TrimSpace(in.RedirectURL)
+	if err := validateSSOConfig(&in); err != nil {
+		return identityprovider.IdentityProvider{}, err
+	}
 	in.AllowedEmailDomains = normalizeIdentityProviderDomains(in.AllowedEmailDomains)
 	in.RequiredClaims = normalizeIdentityProviderRequiredClaims(in.RequiredClaims)
 	if in.ProviderKey == "" || in.Name == "" {
@@ -47,9 +51,6 @@ func (u Usecase) UpsertIdentityProvider(ctx context.Context, rctx requestcontext
 	}
 	if in.Status == iamstatus.EntityStatusUnspecified {
 		in.Status = iamstatus.EntityStatusActive
-	}
-	if !in.ApplyEmailLinkingPolicy {
-		in.AllowEmailLinking = true
 	}
 	if !in.ApplyAllowedEmailDomainPolicy {
 		in.AllowedEmailDomains = nil
@@ -84,10 +85,17 @@ func (u Usecase) UpsertIdentityProvider(ctx context.Context, rctx requestcontext
 	action := "iam.identity_provider.created"
 	existing, err := u.IdentityProviders.GetIdentityProviderByProviderKey(ctx, rctx, in.ProviderKey)
 	switch {
+	case err == nil && (in.CreateOnly || existing.MetadataOnly):
+		return identityprovider.IdentityProvider{}, interfaces.ErrConflict
 	case err == nil:
 		action = "iam.identity_provider.updated"
-		_ = existing
-	case err == interfaces.ErrNotFound:
+		if in.ClientSecret == nil && existing.ClientSecret == "" && in.Status == iamstatus.EntityStatusActive {
+			return identityprovider.IdentityProvider{}, interfaces.ErrInvalidArgument
+		}
+	case errors.Is(err, interfaces.ErrNotFound):
+		if in.UpdateOnly {
+			return identityprovider.IdentityProvider{}, interfaces.ErrNotFound
+		}
 	default:
 		return identityprovider.IdentityProvider{}, err
 	}
@@ -151,7 +159,7 @@ func (u Usecase) DeleteExternalIdentity(ctx context.Context, rctx requestcontext
 	if _, err := u.ensureUserManageable(ctx, rctx, item.UserID); err != nil {
 		return err
 	}
-	if err := u.ExternalIdentities.DeleteExternalIdentity(ctx, rctx, externalIdentityID); err != nil {
+	if err := u.ExternalIdentities.DeleteExternalIdentity(ctx, rctx, externalIdentityID, item.UserID); err != nil {
 		return err
 	}
 	u.recordIAMAudit(ctx, rctx, activitylogrepo.CreateInput{
@@ -163,8 +171,6 @@ func (u Usecase) DeleteExternalIdentity(ctx context.Context, rctx requestcontext
 			"external_identity_id": item.ID,
 			"provider_key":         item.ProviderKey,
 			"user_id":              item.UserID,
-			"external_email":       item.ExternalEmail,
-			"external_subject":     item.ExternalSubject,
 		}),
 		IPAddress: rctx.IP,
 		UserAgent: rctx.UserAgent,
@@ -178,10 +184,6 @@ func (u Usecase) RebindExternalIdentity(ctx context.Context, rctx requestcontext
 		return externalidentity.ExternalIdentity{}, err
 	}
 
-	if current.UserID == userID {
-		return current, nil
-	}
-
 	existing, err := u.ExternalIdentities.GetExternalIdentityByProviderUser(ctx, rctx, current.IdentityProviderID, userID)
 	if err == nil && existing.ID != current.ID {
 		return externalidentity.ExternalIdentity{}, interfaces.ErrConflict
@@ -190,9 +192,12 @@ func (u Usecase) RebindExternalIdentity(ctx context.Context, rctx requestcontext
 		return externalidentity.ExternalIdentity{}, err
 	}
 
-	item, err := u.ExternalIdentities.RebindExternalIdentity(ctx, rctx, externalIdentityID, userID)
+	item, err := u.ExternalIdentities.RebindExternalIdentity(ctx, rctx, externalIdentityID, userID, current.UserID)
 	if err != nil {
 		return externalidentity.ExternalIdentity{}, err
+	}
+	if current.UserID == userID {
+		return item, nil
 	}
 	u.recordIAMAudit(ctx, rctx, activitylogrepo.CreateInput{
 		UserID:       rctx.UserID,
@@ -204,8 +209,6 @@ func (u Usecase) RebindExternalIdentity(ctx context.Context, rctx requestcontext
 			"provider_key":         item.ProviderKey,
 			"previous_user_id":     current.UserID,
 			"user_id":              item.UserID,
-			"external_email":       item.ExternalEmail,
-			"external_subject":     item.ExternalSubject,
 		}),
 		IPAddress: rctx.IP,
 		UserAgent: rctx.UserAgent,

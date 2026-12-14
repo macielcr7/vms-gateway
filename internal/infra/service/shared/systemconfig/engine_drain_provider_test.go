@@ -13,6 +13,7 @@ import (
 )
 
 type engineDrainSystemClientStub struct {
+	systempb.VmsDatabaseSystemServiceClient
 	values map[string]string
 	err    error
 }
@@ -261,3 +262,11 @@ func TestEngineDrainConfigurationParsingIsBounded(t *testing.T) {
 
 var _ systempb.VmsDatabaseSystemServiceClient = engineDrainSystemClientStub{}
 var _ systempb.VmsDatabaseSystemServiceClient = (*controlledDrainClient)(nil)
+
+func (s engineDrainSystemClientStub) ReportDeviceConnectivity(context.Context, *systempb.ReportDeviceConnectivityRequest, ...grpc.CallOption) (*systempb.ReportDeviceConnectivityResponse, error) {
+	return &systempb.ReportDeviceConnectivityResponse{}, nil
+}
+
+func (s engineDrainSystemClientStub) ReportDeviceVideoQuality(context.Context, *systempb.ReportDeviceConnectivityRequest, ...grpc.CallOption) (*systempb.ReportDeviceConnectivityResponse, error) {
+	return &systempb.ReportDeviceConnectivityResponse{}, nil
+}

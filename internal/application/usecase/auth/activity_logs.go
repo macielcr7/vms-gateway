@@ -1,9 +1,10 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"encoding/csv"
+	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -35,35 +36,65 @@ func (u Usecase) ListActivityLogs(ctx context.Context, rctx requestcontext.Reque
 	return u.ActivityLogs.List(ctx, rctx, filter, p)
 }
 
-func (u Usecase) ExportActivityLogsCSV(ctx context.Context, rctx requestcontext.RequestContext, filter activitylogrepo.ListFilter) ([]byte, error) {
+// WriteActivityLogsCSV writes the export from the start of output and returns its length.
+func (u Usecase) WriteActivityLogsCSV(ctx context.Context, rctx requestcontext.RequestContext, filter activitylogrepo.ListFilter, output io.WriteSeeker) (int64, error) {
 	if u.ActivityLogs == nil {
-		return nil, interfaces.ErrUnavailable
+		return 0, interfaces.ErrUnavailable
+	}
+	if _, err := output.Seek(0, io.SeekStart); err != nil {
+		return 0, err
 	}
 
 	filter.Action = strings.TrimSpace(filter.Action)
-
-	p := pagination.Pagination{
-		Page:    1,
-		PerPage: activityLogsExportPageSize,
+	if pager, ok := u.ActivityLogs.(activitylogrepo.PageRepository); ok {
+		err := writeActivityLogCursorCSV(ctx, rctx, filter, output, pager)
+		if err == nil {
+			return output.Seek(0, io.SeekCurrent)
+		}
+		if !errors.Is(err, interfaces.ErrNotImplemented) {
+			return 0, err
+		}
+		// A rolling upgrade can route different pages to different Database versions.
+		if _, err := output.Seek(0, io.SeekStart); err != nil {
+			return 0, err
+		}
 	}
-	items := make([]activitylogrepo.ActivityLog, 0, activityLogsExportPageSize)
 
-	for {
-		pageItems, meta, err := u.ListActivityLogs(ctx, rctx, filter, p)
-		if err != nil {
-			return nil, err
-		}
-
-		items = append(items, pageItems...)
-		if len(pageItems) == 0 || len(items) >= int(meta.Total) {
-			break
-		}
-
+	p := pagination.Pagination{Page: 1, PerPage: activityLogsExportPageSize}
+	var fetched uint64
+	err := writeActivityLogCSV(ctx, output, func() ([]activitylogrepo.ActivityLog, bool, error) {
+		items, meta, err := u.ListActivityLogs(ctx, rctx, filter, p)
+		fetched += uint64(len(items))
 		p.Page++
+		return items, len(items) > 0 && fetched < meta.Total, err
+	})
+	if err != nil {
+		return 0, err
 	}
+	return output.Seek(0, io.SeekCurrent)
+}
 
-	buffer := &bytes.Buffer{}
-	writer := csv.NewWriter(buffer)
+func writeActivityLogCursorCSV(ctx context.Context, rctx requestcontext.RequestContext, filter activitylogrepo.ListFilter, output io.Writer, pager activitylogrepo.PageRepository) error {
+	var before *activitylogrepo.Cursor
+	return writeActivityLogCSV(ctx, output, func() ([]activitylogrepo.ActivityLog, bool, error) {
+		items, next, err := pager.ListPage(ctx, rctx, filter, before)
+		if err != nil {
+			return nil, false, err
+		}
+		if next != nil && (len(items) == 0 || (before != nil && !activityLogCursorPrecedes(next, before))) {
+			return nil, false, errors.New("activity log cursor did not advance")
+		}
+		before = next
+		return items, next != nil, nil
+	})
+}
+
+func activityLogCursorPrecedes(cursor, before *activitylogrepo.Cursor) bool {
+	return cursor.CreatedAt.Before(before.CreatedAt) || (cursor.CreatedAt.Equal(before.CreatedAt) && cursor.LogID < before.LogID)
+}
+
+func writeActivityLogCSV(ctx context.Context, output io.Writer, load func() ([]activitylogrepo.ActivityLog, bool, error)) error {
+	writer := csv.NewWriter(output)
 	if err := writer.Write([]string{
 		"log_id",
 		"user_id",
@@ -76,33 +107,43 @@ func (u Usecase) ExportActivityLogsCSV(ctx context.Context, rctx requestcontext.
 		"details_json",
 		"created_at",
 	}); err != nil {
-		return nil, err
+		return err
 	}
 
-	for _, item := range items {
-		record := []string{
-			strconv.FormatUint(item.ID, 10),
-			authUint64ToCSV(item.UserID),
-			item.Action,
-			item.ResourceType,
-			authUint64ToCSV(item.ResourceID),
-			item.SessionID,
-			item.IPAddress,
-			item.UserAgent,
-			item.DetailsJSON,
-			formatAuthCSVTime(item.CreatedAt),
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if err := writer.Write(record); err != nil {
-			return nil, err
+		items, more, err := load()
+		if err != nil {
+			return err
+		}
+		for _, item := range items {
+			if err := writer.Write([]string{
+				strconv.FormatUint(item.ID, 10),
+				authUint64ToCSV(item.UserID),
+				item.Action,
+				item.ResourceType,
+				authUint64ToCSV(item.ResourceID),
+				item.SessionID,
+				item.IPAddress,
+				item.UserAgent,
+				item.DetailsJSON,
+				formatAuthCSVTime(item.CreatedAt),
+			}); err != nil {
+				return err
+			}
+		}
+		if !more {
+			break
 		}
 	}
 
 	writer.Flush()
 	if err := writer.Error(); err != nil {
-		return nil, err
+		return err
 	}
-
-	return buffer.Bytes(), nil
+	return ctx.Err()
 }
 
 func authUint64ToCSV(value uint64) string {

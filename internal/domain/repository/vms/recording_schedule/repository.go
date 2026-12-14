@@ -2,6 +2,7 @@ package recording_schedule
 
 import (
 	"context"
+	"time"
 
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	recordingscheduleentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording_schedule"
@@ -9,6 +10,8 @@ import (
 )
 
 type ListFilter struct {
+	From       *time.Time
+	To         *time.Time
 	ScheduleID uint64
 	DvrID      uint64
 	CameraID   uint64

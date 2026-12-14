@@ -28,15 +28,18 @@ func TestParseRecordingType(t *testing.T) {
 func TestToOpenAPIRecording_PrefersMp4FilePath(t *testing.T) {
 	t.Parallel()
 
+	measured := float32(42.75)
 	out := toOpenAPIRecording(recording.Recording{
-		ID:               1,
-		DvrID:            2,
-		CameraID:         3,
-		UserID:           4,
-		FilePath:         "recordings/2026/03/14/recording_1.dav",
-		Mp4FilePath:      "recordings/2026/03/14/recording_1.mp4",
-		Status:           "completed",
-		ConversionStatus: "completed",
+		DurationSeconds:    60,
+		Mp4DurationSeconds: &measured,
+		ID:                 1,
+		DvrID:              2,
+		CameraID:           3,
+		UserID:             4,
+		FilePath:           "recordings/2026/03/14/recording_1.dav",
+		Mp4FilePath:        "recordings/2026/03/14/recording_1.mp4",
+		Status:             "completed",
+		ConversionStatus:   "completed",
 	})
 
 	if out.FilePath == nil || *out.FilePath != "recordings/2026/03/14/recording_1.mp4" {
@@ -47,6 +50,9 @@ func TestToOpenAPIRecording_PrefersMp4FilePath(t *testing.T) {
 	}
 	if out.ConversionStatus != openapi.RecordingConversionStatusCompleted {
 		t.Fatalf("conversion_status=%v", out.ConversionStatus)
+	}
+	if out.Mp4DurationSeconds == nil || *out.Mp4DurationSeconds != measured || out.DurationSeconds != 60 {
+		t.Fatalf("durations=%+v", out)
 	}
 }
 
@@ -72,7 +78,7 @@ func TestToOpenAPIRecording_UsesOriginalFilePathWithoutMp4(t *testing.T) {
 	if out.ConversionStatus != openapi.RecordingConversionStatusQueued {
 		t.Fatalf("conversion_status=%v", out.ConversionStatus)
 	}
-	if out.Mp4FilePath != nil {
-		t.Fatalf("expected nil mp4_file_path, got %v", out.Mp4FilePath)
+	if out.Mp4FilePath != nil || out.Mp4DurationSeconds != nil {
+		t.Fatalf("unexpected MP4 metadata: %+v", out)
 	}
 }

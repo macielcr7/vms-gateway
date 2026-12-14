@@ -2,13 +2,18 @@ package ssooidc
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
 	oidc "github.com/coreos/go-oidc/v3/oidc"
-	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	"golang.org/x/oauth2"
+
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
+	"github.com/macielcr7/vms-gateway/internal/application/service/sso"
 )
 
 type Config struct {
@@ -20,22 +25,18 @@ type Config struct {
 	ClientSecret string
 	RedirectURL  string
 	Scopes       []string
+	// TrustedHosts allows exact HTTPS authorities to resolve to private addresses.
+	TrustedHosts []string
 }
 
 type Provider struct {
-	cfg Config
+	cfg     Config
+	network *oidcNetwork
 
 	mu       sync.Mutex
 	provider *oidc.Provider
 	verifier *oidc.IDTokenVerifier
 	oauth2   *oauth2.Config
-}
-
-type oidcIdentityClaims struct {
-	Subject       string
-	Email         string
-	Name          string
-	EmailVerified *bool
 }
 
 func New(cfg Config) *Provider {
@@ -52,16 +53,15 @@ func New(cfg Config) *Provider {
 	cfg.ClientSecret = strings.TrimSpace(cfg.ClientSecret)
 	cfg.RedirectURL = strings.TrimSpace(cfg.RedirectURL)
 	cfg.Scopes = normalizeScopes(cfg.Scopes)
-	return &Provider{cfg: cfg}
+	return &Provider{cfg: cfg, network: newOIDCNetwork(cfg.TrustedHosts)}
 }
 
 func (p *Provider) Enabled() bool {
-	return p != nil &&
-		p.cfg.Enabled &&
-		p.cfg.IssuerURL != "" &&
-		p.cfg.ClientID != "" &&
-		p.cfg.ClientSecret != "" &&
-		p.cfg.RedirectURL != ""
+	if p == nil || !p.cfg.Enabled || p.cfg.ClientID == "" || p.cfg.ClientSecret == "" || !sso.ValidCallbackURL(p.cfg.RedirectURL) {
+		return false
+	}
+	_, err := issuerEndpoint(p.cfg.IssuerURL)
+	return err == nil && slices.Contains(p.cfg.Scopes, oidc.ScopeOpenID)
 }
 
 func (p *Provider) Descriptor() interfaces.SSOProviderDescriptor {
@@ -86,6 +86,10 @@ func (p *Provider) AuthorizationURL(ctx context.Context, state, codeChallenge, n
 	if err := p.ensure(ctx); err != nil {
 		return "", err
 	}
+	endpoint, err := endpointURL(p.oauth2.Endpoint.AuthURL)
+	if err != nil || p.network.validateEndpoint(ctx, endpoint) != nil {
+		return "", fmt.Errorf("%w: oidc authorization endpoint unavailable", interfaces.ErrUnavailable)
+	}
 	return p.oauth2.AuthCodeURL(
 		state,
 		oauth2.SetAuthURLParam("code_challenge", codeChallenge),
@@ -104,6 +108,7 @@ func (p *Provider) ExchangeCode(ctx context.Context, code, verifier, nonce strin
 	if err := p.ensure(ctx); err != nil {
 		return interfaces.SSOIdentity{}, err
 	}
+	ctx = oidc.ClientContext(ctx, p.network.client)
 
 	token, err := p.oauth2.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", verifier))
 	if err != nil {
@@ -116,43 +121,58 @@ func (p *Provider) ExchangeCode(ctx context.Context, code, verifier, nonce strin
 	}
 
 	idToken, err := p.verifier.Verify(ctx, rawIDToken)
-	if err != nil {
+	if err != nil || idToken.Issuer != p.cfg.IssuerURL || idToken.Subject == "" ||
+		subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(nonce)) != 1 {
 		return interfaces.SSOIdentity{}, interfaces.ErrUnauthorized
 	}
 
-	var claims oidcIdentityClaims
 	rawClaims := make(map[string]any)
 	if err := idToken.Claims(&rawClaims); err != nil {
 		return interfaces.SSOIdentity{}, interfaces.ErrUnauthorized
 	}
-	claims = decodeIdentityClaims(rawClaims)
+	email := claimString(rawClaims["email"])
+	emailVerified, verificationPresent := rawClaims["email_verified"].(bool)
+	verificationPresent = email != "" && verificationPresent
 	userInfo, err := p.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
 	if err == nil {
+		if userInfo.Subject != idToken.Subject {
+			return interfaces.SSOIdentity{}, interfaces.ErrUnauthorized
+		}
 		userInfoClaims := make(map[string]any)
 		if err := userInfo.Claims(&userInfoClaims); err == nil {
+			infoEmail := claimString(userInfoClaims["email"])
+			infoEmailVerified, infoVerificationPresent := userInfoClaims["email_verified"].(bool)
+			if email == "" {
+				email = infoEmail
+				emailVerified = infoEmailVerified
+				verificationPresent = infoEmail != "" && infoVerificationPresent
+			} else if !verificationPresent && email == infoEmail {
+				emailVerified = infoEmailVerified
+				verificationPresent = infoVerificationPresent
+			}
 			rawClaims = mergeSSOClaims(rawClaims, userInfoClaims)
-			claims = decodeIdentityClaims(rawClaims)
 		}
 	}
-
-	if strings.TrimSpace(claims.Subject) == "" || strings.TrimSpace(claims.Email) == "" {
-		return interfaces.SSOIdentity{}, interfaces.ErrUnauthorized
-	}
-	if claims.EmailVerified != nil && !*claims.EmailVerified {
-		return interfaces.SSOIdentity{}, interfaces.ErrUnauthorized
+	rawClaims["email"] = email
+	if verificationPresent {
+		rawClaims["email_verified"] = emailVerified
+	} else {
+		delete(rawClaims, "email_verified")
 	}
 
 	return interfaces.SSOIdentity{
 		ProviderID:    p.cfg.ProviderID,
-		Subject:       strings.TrimSpace(claims.Subject),
-		Email:         strings.TrimSpace(claims.Email),
-		FullName:      strings.TrimSpace(claims.Name),
-		EmailVerified: claims.EmailVerified == nil || *claims.EmailVerified,
+		Subject:       idToken.Subject,
+		Email:         email,
+		FullName:      claimString(rawClaims["name"]),
+		EmailVerified: verificationPresent && emailVerified,
 		Claims:        extractStringClaims(rawClaims),
 	}, nil
 }
 
 func (p *Provider) ensure(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, oidcHTTPTimeout)
+	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -160,9 +180,31 @@ func (p *Provider) ensure(ctx context.Context) error {
 		return nil
 	}
 
+	issuer, err := issuerEndpoint(p.cfg.IssuerURL)
+	if err != nil || p.network.validateEndpoint(ctx, issuer) != nil {
+		return fmt.Errorf("%w: oidc issuer unavailable", interfaces.ErrUnavailable)
+	}
+	ctx = oidc.ClientContext(ctx, p.network.client)
 	provider, err := oidc.NewProvider(ctx, p.cfg.IssuerURL)
 	if err != nil {
 		return fmt.Errorf("%w: oidc discovery failed", interfaces.ErrUnavailable)
+	}
+	endpoints := provider.Endpoint()
+	var discovery struct {
+		JWKSURL string `json:"jwks_uri"`
+	}
+	if err := provider.Claims(&discovery); err != nil {
+		return fmt.Errorf("%w: oidc discovery returned invalid metadata", interfaces.ErrUnavailable)
+	}
+	urls := []string{endpoints.AuthURL, endpoints.TokenURL, discovery.JWKSURL}
+	if userInfoURL := provider.UserInfoEndpoint(); userInfoURL != "" {
+		urls = append(urls, userInfoURL)
+	}
+	for _, rawURL := range urls {
+		endpoint, err := endpointURL(rawURL)
+		if err != nil || p.network.validateEndpoint(ctx, endpoint) != nil {
+			return fmt.Errorf("%w: oidc discovery returned an unavailable endpoint", interfaces.ErrUnavailable)
+		}
 	}
 
 	p.provider = provider
@@ -170,12 +212,38 @@ func (p *Provider) ensure(ctx context.Context) error {
 	p.oauth2 = &oauth2.Config{
 		ClientID:     p.cfg.ClientID,
 		ClientSecret: p.cfg.ClientSecret,
-		Endpoint:     provider.Endpoint(),
+		Endpoint:     endpoints,
 		RedirectURL:  p.cfg.RedirectURL,
 		Scopes:       p.cfg.Scopes,
 	}
 
 	return nil
+}
+
+func issuerEndpoint(raw string) (*url.URL, error) {
+	endpoint, err := endpointURL(raw)
+	if err != nil || endpoint.ForceQuery || endpoint.RawQuery != "" {
+		return nil, errUnsafeOIDCEndpoint
+	}
+	return endpoint, nil
+}
+
+// CheckConnection validates discovery and the published endpoints used by the gateway.
+func (p *Provider) CheckConnection(ctx context.Context) error {
+	if !p.Enabled() {
+		return interfaces.ErrUnavailable
+	}
+	return p.ensure(ctx)
+}
+
+// ConnectionChecker probes OIDC discovery with the same network policy as login.
+type ConnectionChecker struct {
+	TrustedHosts []string
+}
+
+// CheckConnection validates discovery with a fresh provider.
+func (c ConnectionChecker) CheckConnection(ctx context.Context, config interfaces.SSOProviderConfig) error {
+	return New(toConfig(config, c.TrustedHosts)).CheckConnection(ctx)
 }
 
 func normalizeScopes(scopes []string) []string {
@@ -194,16 +262,6 @@ func normalizeScopes(scopes []string) []string {
 		return []string{oidc.ScopeOpenID, "profile", "email"}
 	}
 	return out
-}
-
-func decodeIdentityClaims(raw map[string]any) oidcIdentityClaims {
-	emailVerified := claimBool(raw["email_verified"])
-	return oidcIdentityClaims{
-		Subject:       claimString(raw["sub"]),
-		Email:         claimString(raw["email"]),
-		Name:          claimString(raw["name"]),
-		EmailVerified: emailVerified,
-	}
 }
 
 func mergeSSOClaims(base, extra map[string]any) map[string]any {
@@ -246,16 +304,6 @@ func claimString(value any) string {
 		return strings.TrimSpace(typed)
 	default:
 		return ""
-	}
-}
-
-func claimBool(value any) *bool {
-	switch typed := value.(type) {
-	case bool:
-		out := typed
-		return &out
-	default:
-		return nil
 	}
 }
 

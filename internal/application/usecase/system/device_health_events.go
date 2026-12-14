@@ -15,35 +15,35 @@ import (
 
 const deviceHealthEventsExportPageSize uint32 = 500
 
-func (u Usecase) ListDeviceHealthEvents(ctx context.Context, rctx requestcontext.RequestContext, filter devicehealtheventrepo.ListFilter) ([]devicehealthevententity.Event, error) {
+func (u Usecase) ListDeviceHealthEvents(ctx context.Context, rctx requestcontext.RequestContext, filter devicehealtheventrepo.ListFilter) (devicehealtheventrepo.Page, error) {
 	if u.DeviceHealthEvents == nil {
-		return nil, interfaces.ErrUnavailable
+		return devicehealtheventrepo.Page{}, interfaces.ErrUnavailable
 	}
 
 	filter = filter.Normalize()
 	if filter.ResourceType == "" || filter.ResourceID == 0 {
-		return nil, interfaces.ErrInvalidArgument
+		return devicehealtheventrepo.Page{}, interfaces.ErrInvalidArgument
 	}
 	if filter.Severity != nil && !filter.Severity.IsValid() {
-		return nil, interfaces.ErrInvalidArgument
+		return devicehealtheventrepo.Page{}, interfaces.ErrInvalidArgument
 	}
 	if filter.State != nil && !filter.State.IsValid() {
-		return nil, interfaces.ErrInvalidArgument
+		return devicehealtheventrepo.Page{}, interfaces.ErrInvalidArgument
 	}
 	if filter.EventType != nil && !filter.EventType.IsValid() {
-		return nil, interfaces.ErrInvalidArgument
+		return devicehealtheventrepo.Page{}, interfaces.ErrInvalidArgument
 	}
 	if filter.StartAt != nil && filter.EndAt != nil && filter.EndAt.Before(*filter.StartAt) {
-		return nil, interfaces.ErrInvalidArgument
+		return devicehealtheventrepo.Page{}, interfaces.ErrInvalidArgument
 	}
 	switch {
 	case filter.Limit == 0:
 		filter.Limit = defaultListLimit
 	case filter.Limit > maxListLimit:
-		return nil, interfaces.ErrInvalidArgument
+		return devicehealtheventrepo.Page{}, interfaces.ErrInvalidArgument
 	}
 	if strings.TrimSpace(filter.ResourceType) == "" {
-		return nil, interfaces.ErrInvalidArgument
+		return devicehealtheventrepo.Page{}, interfaces.ErrInvalidArgument
 	}
 
 	return u.DeviceHealthEvents.ListDeviceHealthEvents(ctx, rctx, filter)
@@ -60,15 +60,15 @@ func (u Usecase) ExportDeviceHealthEventsCSV(ctx context.Context, rctx requestco
 
 	items := make([]devicehealthevententity.Event, 0, deviceHealthEventsExportPageSize)
 	for {
-		pageItems, err := u.ListDeviceHealthEvents(ctx, rctx, filter)
+		page, err := u.ListDeviceHealthEvents(ctx, rctx, filter)
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, pageItems...)
-		if len(pageItems) < int(deviceHealthEventsExportPageSize) {
+		items = append(items, page.Items...)
+		if len(page.Items) < int(deviceHealthEventsExportPageSize) {
 			break
 		}
-		filter.Offset += uint32(len(pageItems))
+		filter.Offset += uint32(len(page.Items))
 	}
 
 	buffer := &bytes.Buffer{}

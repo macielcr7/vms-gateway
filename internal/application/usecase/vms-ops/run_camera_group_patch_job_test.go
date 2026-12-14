@@ -26,7 +26,8 @@ type bulkOperationJobRepoSpy struct {
 		resourceID   uint64
 		params       bulkjobrepo.UpdateItemParams
 	}
-	job bulkjobentity.Job
+	completions []bulkjobrepo.CompleteParams
+	job         bulkjobentity.Job
 }
 
 func (s *bulkOperationJobRepoSpy) CreateBulkOperationJob(_ context.Context, _ requestcontext.RequestContext, params bulkjobrepo.CreateParams) (bulkjobentity.Job, error) {
@@ -44,6 +45,16 @@ func (s *bulkOperationJobRepoSpy) CreateBulkOperationJob(_ context.Context, _ re
 
 func (s *bulkOperationJobRepoSpy) GetBulkOperationJob(context.Context, requestcontext.RequestContext, uint64) (bulkjobentity.Job, error) {
 	return s.job, nil
+}
+
+func (s *bulkOperationJobRepoSpy) GetBulkOperationJobSummary(context.Context, requestcontext.RequestContext, uint64) (bulkjobentity.Job, error) {
+	job := s.job
+	job.Items = nil
+	return job, nil
+}
+
+func (s *bulkOperationJobRepoSpy) ListBulkOperationJobItems(context.Context, requestcontext.RequestContext, uint64, uint64, uint32) (bulkjobrepo.ItemPage, error) {
+	return bulkjobrepo.ItemPage{Items: s.job.Items}, nil
 }
 
 func (s *bulkOperationJobRepoSpy) ListBulkOperationJobs(context.Context, requestcontext.RequestContext, bulkjobrepo.ListFilter, pagination.Pagination) ([]bulkjobentity.Job, pagination.Meta, error) {
@@ -97,6 +108,21 @@ func (s *bulkOperationJobRepoSpy) UpdateBulkOperationJobItem(_ context.Context, 
 		Status:       params.Status,
 		ProcessedAt:  *params.ProcessedAt,
 	}, nil
+}
+
+func (s *bulkOperationJobRepoSpy) CompleteBulkOperationJob(_ context.Context, _ requestcontext.RequestContext, _ uint64, params bulkjobrepo.CompleteParams) (bulkjobentity.Job, error) {
+	s.completions = append(s.completions, params)
+	s.job.Status = "completed"
+	s.job.StatusMessage = params.StatusMessage
+	s.job.ProcessedItems = uint32(len(params.Items))
+	for _, item := range params.Items {
+		if item.Status == "completed" {
+			s.job.SucceededItems++
+		} else {
+			s.job.FailedItems++
+		}
+	}
+	return s.job, nil
 }
 
 func TestRunCameraGroupPatchJob_CompletesAndPersistsItems(t *testing.T) {

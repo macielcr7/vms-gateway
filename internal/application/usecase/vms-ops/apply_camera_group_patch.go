@@ -73,10 +73,17 @@ func (u Usecase) resolveCameraGroupCameraIDs(ctx context.Context, rctx requestco
 	if err != nil {
 		return nil, err
 	}
+	unique := uniqueCameraGroupCameraIDs(group.CameraIDs)
+	if len(unique) == 0 {
+		return nil, interfaces.ErrNotFound
+	}
+	return unique, nil
+}
 
-	seen := make(map[uint64]struct{}, len(group.CameraIDs))
-	unique := make([]uint64, 0, len(group.CameraIDs))
-	for _, cameraID := range group.CameraIDs {
+func uniqueCameraGroupCameraIDs(cameraIDs []uint64) []uint64 {
+	seen := make(map[uint64]struct{}, len(cameraIDs))
+	unique := make([]uint64, 0, len(cameraIDs))
+	for _, cameraID := range cameraIDs {
 		if cameraID == 0 {
 			continue
 		}
@@ -86,10 +93,7 @@ func (u Usecase) resolveCameraGroupCameraIDs(ctx context.Context, rctx requestco
 		seen[cameraID] = struct{}{}
 		unique = append(unique, cameraID)
 	}
-	if len(unique) == 0 {
-		return nil, interfaces.ErrNotFound
-	}
-	return unique, nil
+	return unique
 }
 
 func (u Usecase) applyCameraPatchToIDs(ctx context.Context, rctx requestcontext.RequestContext, groupID uint64, cameraIDs []uint64, patch cameraentity.CameraPatch) (CameraBatchUpdateResult, error) {

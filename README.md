@@ -4,6 +4,10 @@ Gateway REST do VMS. O serviço autentica sessões, aplica RBAC, limites de taxa
 
 O Gateway não contém o Database nem o Engine. O Compose incluído inicia MySQL, migrações, Database e RabbitMQ; o Engine precisa estar disponível separadamente para as operações que dependem dele. A conversão de mídia pode ser iniciada com o perfil opcional `convert`.
 
+## Atualização para v0.3.0
+
+Instale primeiro o Database v0.3.0 com as migrações aplicadas. As verificações de acesso e a consulta de cobertura usam os novos contratos. A rota de cobertura aceita até 500 observações por página. Mantenha os filtros ao seguir o cursor e descarte totais parciais em caso de truncamento.
+
 ## Executar com Docker Compose
 
 São necessários Docker e Docker Compose, além de acesso à rede para baixar imagens e os repositórios públicos fixados em `compose.yaml`.

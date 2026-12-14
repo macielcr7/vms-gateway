@@ -11,12 +11,13 @@ import (
 )
 
 const (
-	auditActionBulkOperationJobCreated = "vms.bulk_operation_job.created"
-	auditActionRecordingPolicyUpdated  = "vms.recording_policy.updated"
-	auditActionRecordingProfileCreated = "vms.recording_profile.created"
-	auditActionRecordingProfileUpdated = "vms.recording_profile.updated"
-	auditActionRecordingProfileDeleted = "vms.recording_profile.deleted"
-	auditActionRecordingProfileApplied = "vms.recording_profile.applied_camera"
+	auditActionBulkOperationJobCreated  = "vms.bulk_operation_job.created"
+	auditActionRecordingPolicyUpdated   = "vms.recording_policy.updated"
+	auditActionRecordingRecoveryUpdated = "vms.recording_recovery.updated"
+	auditActionRecordingProfileCreated  = "vms.recording_profile.created"
+	auditActionRecordingProfileUpdated  = "vms.recording_profile.updated"
+	auditActionRecordingProfileDeleted  = "vms.recording_profile.deleted"
+	auditActionRecordingProfileApplied  = "vms.recording_profile.applied_camera"
 )
 
 func (u Usecase) recordVMSAudit(ctx context.Context, rctx requestcontext.RequestContext, input activitylogrepo.CreateInput) {

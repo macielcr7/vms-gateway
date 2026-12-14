@@ -149,6 +149,7 @@ func (u Usecase) EnqueueDvrImportJob(
 		ScopeID:        scopeID,
 		RequestPayload: string(requestPayload),
 		Items:          items,
+		IncludeItems:   true,
 	})
 	if err != nil {
 		return bulkjobentity.Job{}, err
@@ -178,6 +179,7 @@ func (u Usecase) EnqueueDvrImportJob(
 			Status:        stringPtr("failed"),
 			StatusMessage: stringPtr("Fila de importação de DVRs indisponível."),
 			CompletedAt:   timePtrValue(u.now()),
+			IncludeItems:  true,
 		})
 		if failErr == nil {
 			u.emitDvrImportAlert(ctx, rctx, failed.ID, dvrImportJobAggregate{Failed: uint32(len(records))})
@@ -191,6 +193,7 @@ func (u Usecase) EnqueueDvrImportJob(
 			Status:        stringPtr("failed"),
 			StatusMessage: stringPtr("Não foi possível enfileirar a importação de DVRs."),
 			CompletedAt:   timePtrValue(u.now()),
+			IncludeItems:  true,
 		})
 		if failErr == nil {
 			u.emitDvrImportAlert(ctx, rctx, failed.ID, dvrImportJobAggregate{Failed: uint32(len(records))})
@@ -214,7 +217,7 @@ func (u Usecase) ProcessDvrImportJob(
 		return interfaces.ErrInvalidArgument
 	}
 
-	job, err := u.BulkOperationJobs.GetBulkOperationJob(ctx, rctx, message.JobID)
+	job, err := u.BulkOperationJobs.GetBulkOperationJobSummary(ctx, rctx, message.JobID)
 	if err != nil {
 		return err
 	}
@@ -225,7 +228,7 @@ func (u Usecase) ProcessDvrImportJob(
 
 	startedAt := u.now()
 	if job.Status != "running" {
-		job, err = u.BulkOperationJobs.UpdateBulkOperationJob(ctx, rctx, job.ID, bulkjobrepo.UpdateParams{
+		_, err = u.BulkOperationJobs.UpdateBulkOperationJob(ctx, rctx, job.ID, bulkjobrepo.UpdateParams{
 			Status:     stringPtr("running"),
 			StartedAt:  &startedAt,
 			TotalItems: uint32Ptr(uint32(len(message.Records))),
@@ -235,35 +238,50 @@ func (u Usecase) ProcessDvrImportJob(
 		}
 	}
 
-	itemByResourceID := make(map[uint64]bulkjobentity.JobItem, len(job.Items))
-	for _, item := range job.Items {
-		itemByResourceID[item.ResourceID] = item
+	records := make(map[uint64]interfaces.DvrImportJobMessageRecord, len(message.Records))
+	for _, record := range message.Records {
+		records[record.ResourceID] = record
 	}
 
 	var aggregate dvrImportJobAggregate
-	for _, record := range message.Records {
-		current := itemByResourceID[record.ResourceID]
-		switch current.Status {
-		case "completed", "failed":
-			result := parseDvrImportJobItemResult(current.ResultMessage)
-			aggregateDvrImportResult(&aggregate, result)
-			continue
-		}
-
-		result, finalStatus, err := u.processDvrImportRecord(ctx, rctx, job.ID, current, record, message.ValidateAfterImport)
+	var afterID uint64
+	for len(records) > 0 {
+		page, err := u.BulkOperationJobs.ListBulkOperationJobItems(ctx, rctx, job.ID, afterID, 50)
 		if err != nil {
 			return err
 		}
-		payload := mustMarshalDvrImportJobItemResult(result)
-		processedAt := u.now()
-		if _, err := u.BulkOperationJobs.UpdateBulkOperationJobItem(ctx, rctx, job.ID, bulkOperationResourceKindDvrImportRecord, record.ResourceID, bulkjobrepo.UpdateItemParams{
-			Status:        finalStatus,
-			ResultMessage: payload,
-			ProcessedAt:   &processedAt,
-		}); err != nil {
-			return err
+		for _, current := range page.Items {
+			record, ok := records[current.ResourceID]
+			if !ok || current.ResourceKind != bulkOperationResourceKindDvrImportRecord {
+				continue
+			}
+			delete(records, current.ResourceID)
+			if current.Status == "completed" || current.Status == "failed" {
+				aggregateDvrImportResult(&aggregate, parseDvrImportJobItemResult(current.ResultMessage))
+				continue
+			}
+
+			result, finalStatus, err := u.processDvrImportRecord(ctx, rctx, job.ID, current, record, message.ValidateAfterImport)
+			if err != nil {
+				return err
+			}
+			processedAt := u.now()
+			if _, err := u.BulkOperationJobs.UpdateBulkOperationJobItem(ctx, rctx, job.ID, bulkOperationResourceKindDvrImportRecord, record.ResourceID, bulkjobrepo.UpdateItemParams{
+				Status:        finalStatus,
+				ResultMessage: mustMarshalDvrImportJobItemResult(result),
+				ProcessedAt:   &processedAt,
+			}); err != nil {
+				return err
+			}
+			aggregateDvrImportResult(&aggregate, result)
 		}
-		aggregateDvrImportResult(&aggregate, result)
+		if page.NextAfterItemID == 0 {
+			break
+		}
+		afterID = page.NextAfterItemID
+	}
+	if len(records) > 0 {
+		return fmt.Errorf("%w: %d DVR import job records have no persisted item", interfaces.ErrNotFound, len(records))
 	}
 
 	summary := formatDvrImportJobSummary(aggregate)
@@ -275,6 +293,7 @@ func (u Usecase) ProcessDvrImportJob(
 		aggregate.Completed,
 		aggregate.Partial+aggregate.Failed,
 		summary,
+		false,
 	)
 	if err != nil {
 		return err

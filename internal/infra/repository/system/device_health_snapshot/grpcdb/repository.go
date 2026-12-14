@@ -92,6 +92,8 @@ func toDomainSnapshot(in *systempb.SystemDeviceHealthSnapshot) (devicehealthsnap
 		return devicehealthsnapshotentity.Snapshot{}, fmt.Errorf("missing device health snapshot in response")
 	}
 	item := devicehealthsnapshotentity.Snapshot{
+		VideoDegradationOpen:    in.VideoDegradationOpen,
+		ConnectivityAlertOpen:   in.ConnectivityAlertOpen,
 		ID:                      in.GetId(),
 		ResourceType:            in.GetResourceType(),
 		ResourceID:              in.GetResourceId(),
@@ -109,6 +111,31 @@ func toDomainSnapshot(in *systempb.SystemDeviceHealthSnapshot) (devicehealthsnap
 		ContinuousStreamEnabled: in.ContinuousStreamEnabled,
 		CapturedAt:              grpcdbshared.TsToTime(in.GetCapturedAt()),
 	}.Normalize()
+	if q := in.GetQuality(); q != nil && q.GetObservedAt().IsValid() {
+		item.Quality = &devicehealthsnapshotentity.VideoQuality{
+			State: q.State, Profile: q.Profile, Mode: q.Mode, FPS: q.Fps, BitrateKbps: q.BitrateKbps,
+			DroppedPackets: q.DroppedPackets, WindowMS: q.WindowMs, ObservedAt: q.ObservedAt.AsTime(),
+		}
+	}
+	if storage := in.GetStorage(); storage != nil {
+		observedAt := storage.GetObservedAt()
+		if observedAt != nil && observedAt.IsValid() {
+			item.Storage = &devicehealthsnapshotentity.DeviceStorage{
+				State: storage.GetState(), DiskCount: storage.GetDiskCount(), FailedDisks: storage.GetFailedDisks(),
+				ObservedAt: observedAt.AsTime(), LastConclusiveState: storage.LastConclusiveState, RecoveryBlocked: storage.RecoveryBlocked,
+			}
+			if storage.GetLastConclusiveObservedAt().IsValid() {
+				at := storage.LastConclusiveObservedAt.AsTime()
+				item.Storage.LastConclusiveObservedAt = &at
+			}
+		} else {
+			return devicehealthsnapshotentity.Snapshot{}, fmt.Errorf("invalid device storage observation in snapshot")
+		}
+	}
+	if in.GetLastSignalAt().IsValid() {
+		observed := in.GetLastSignalAt().AsTime()
+		item.LastSignalAt = &observed
+	}
 	if !item.IsValid() {
 		return devicehealthsnapshotentity.Snapshot{}, fmt.Errorf("invalid device health snapshot in response")
 	}

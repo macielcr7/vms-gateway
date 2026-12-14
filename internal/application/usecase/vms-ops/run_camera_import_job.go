@@ -120,7 +120,7 @@ func (u Usecase) RunCameraImportJob(
 	}
 
 	summary := fmt.Sprintf("%d câmera(s) criada(s) e %d falha(s).", succeeded, failed)
-	return u.completeBulkOperationJob(ctx, rctx, job.ID, uint32(len(rows)), succeeded, failed, summary)
+	return u.completeBulkOperationJob(ctx, rctx, job.ID, uint32(len(rows)), succeeded, failed, summary, true)
 }
 
 func normalizeCameraImportRows(rows []CameraImportJobRowParams) ([]CameraImportJobRowParams, error) {

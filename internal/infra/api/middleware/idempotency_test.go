@@ -27,7 +27,7 @@ type fakeIdemRepo struct {
 	rows        map[[2]string]capturedIdempotencyRecord
 	scopes      []string
 	owners      []string
-	failedWith  []string
+	beginErr    error
 	completeErr error
 }
 
@@ -49,7 +49,14 @@ func (f *fakeIdemRepo) AcquireIdempotencyKey(_ context.Context, rctx requestcont
 	return idempotencykeyrepo.AcquireStatusAlreadyCompleted, row.body, nil
 }
 
-func (f *fakeIdemRepo) CompleteIdempotencyKey(_ context.Context, rctx requestcontext.RequestContext, scope, key string, response map[string]any) error {
+func (f *fakeIdemRepo) BeginIdempotencyExecution(_ context.Context, rctx requestcontext.RequestContext, scope, key string) error {
+	if row := f.rows[[2]string{scope, key}]; row.owner != rctx.RequestID {
+		return errors.New("wrong owner")
+	}
+	return f.beginErr
+}
+
+func (f *fakeIdemRepo) CompleteIdempotencyKey(_ context.Context, rctx requestcontext.RequestContext, scope, key string, response map[string]any, _ bool) error {
 	index := [2]string{scope, key}
 	row, found := f.rows[index]
 	if !found || row.owner != rctx.RequestID {
@@ -58,11 +65,6 @@ func (f *fakeIdemRepo) CompleteIdempotencyKey(_ context.Context, rctx requestcon
 	row.body = response
 	f.rows[index] = row
 	return f.completeErr
-}
-
-func (f *fakeIdemRepo) FailIdempotencyKey(_ context.Context, _ requestcontext.RequestContext, _, _, errorMessage string) error {
-	f.failedWith = append(f.failedWith, errorMessage)
-	return nil
 }
 
 func idempotentRequest(method, body string, userID, sessionID, condominiumID uint64, targets map[string]string) *http.Request {
@@ -238,14 +240,29 @@ func TestIdempotentOneTimeResponseKeepsFailureDetailsOutOfStorage(t *testing.T) 
 	if _, _, httpErr := command(newRequest()); httpErr == nil || httpErr.Status != http.StatusBadRequest || httpErr.Code != "idempotent_request_failed" || len(httpErr.Details) != 0 {
 		t.Fatalf("replay error=%+v", httpErr)
 	}
-	if calls != 1 || len(repo.failedWith) != 1 || strings.Contains(repo.failedWith[0], secret) {
-		t.Fatalf("calls=%d failure messages=%v", calls, repo.failedWith)
+	if calls != 1 {
+		t.Fatalf("calls=%d, want 1", calls)
 	}
 	for _, record := range repo.rows {
 		body, err := json.Marshal(record.body)
 		if err != nil || strings.Contains(string(body), secret) || len(record.body) != 2 {
 			t.Fatalf("invalid one-time response marker: %s (error=%v)", body, err)
 		}
+	}
+}
+
+func TestIdempotentRequiresDurableExecutionMarker(t *testing.T) {
+	repo := &fakeIdemRepo{
+		rows:     make(map[[2]string]capturedIdempotencyRecord),
+		beginErr: errors.New("start marker unavailable"),
+	}
+	command := Idempotent(config.Config{}, repo, "test", func(*http.Request) (int, any, *HTTPError) {
+		t.Fatal("handler executed before its start was confirmed")
+		return 0, nil, nil
+	})
+	_, _, httpErr := command(idempotentRequest(http.MethodPost, "{}", 5, 80, 0, nil))
+	if httpErr == nil || httpErr.Status != http.StatusServiceUnavailable {
+		t.Fatalf("error=%+v, want 503", httpErr)
 	}
 }
 

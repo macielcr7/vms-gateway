@@ -11,6 +11,7 @@ import (
 	recordingscheduleentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording_schedule"
 	recordingschedulerepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/recording_schedule"
 	"github.com/macielcr7/vms-gateway/internal/infra/api/handler/shared"
+	vmsshared "github.com/macielcr7/vms-gateway/internal/infra/api/handler/vms/shared"
 	"github.com/macielcr7/vms-gateway/internal/infra/api/middleware"
 	openapi "github.com/macielcr7/vms-gateway/internal/infra/api/openapi"
 )
@@ -30,6 +31,9 @@ func (h Handler) GetV1VmsRecordingSchedules(c *gin.Context, params openapi.GetV1
 			return 0, nil, httpErr
 		}
 
+		if httpErr := vmsshared.ValidateMediaWindowQuery(r.URL.Query()); httpErr != nil {
+			return 0, nil, httpErr
+		}
 		var enabled *bool
 		if params.Enabled != nil {
 			value := bool(*params.Enabled)
@@ -39,6 +43,8 @@ func (h Handler) GetV1VmsRecordingSchedules(c *gin.Context, params openapi.GetV1
 		items, meta, err := h.ctx.Deps.VmsUC.ListRecordingSchedules(r.Context(), middleware.RequestContext(r), recordingschedulerepo.ListFilter{
 			DvrID:    uint64Value(params.DvrId),
 			CameraID: uint64Value(params.CameraId),
+			From:     params.From,
+			To:       params.To,
 			Status:   stringEnumValue(params.Status),
 			Enabled:  enabled,
 			Query:    stringValue(params.Q),
@@ -47,9 +53,10 @@ func (h Handler) GetV1VmsRecordingSchedules(c *gin.Context, params openapi.GetV1
 			return 0, nil, middleware.MapError(err)
 		}
 
+		canReadRecordings := params.From != nil && len(items) > 0 && h.ctx.HasOptionalPermission(r, "recordings.read")
 		out := make([]openapi.RecordingSchedule, 0, len(items))
 		for _, item := range items {
-			out = append(out, toOpenAPI(item))
+			out = append(out, toOpenAPIListItem(item, canReadRecordings))
 		}
 		return http.StatusOK, openapi.RecordingScheduleListResponse{
 			Items: out,
@@ -176,6 +183,31 @@ func validateUpsertRequest(req openapi.RecordingScheduleUpsertRequest) (recordin
 		}
 	}
 	return params, nil
+}
+
+func toOpenAPIListItem(item recordingscheduleentity.RecordingSchedule, canReadRecordings bool) openapi.RecordingSchedule {
+	out := toOpenAPI(item)
+	if item.Runs == nil {
+		return out
+	}
+	runs := make([]openapi.RecordingScheduleRun, 0, len(item.Runs))
+	for _, run := range item.Runs {
+		entry := openapi.RecordingScheduleRun{ScheduledStart: run.ScheduledStart}
+		if canReadRecordings && run.RecordingID != 0 {
+			id := int64(run.RecordingID)
+			entry.RecordingId = &id
+		}
+		if run.Outcome != "" {
+			outcome := openapi.RecordingScheduleRunOutcome(run.Outcome)
+			entry.Outcome = &outcome
+		}
+		if run.OutcomeReason != "" {
+			entry.OutcomeReason = &run.OutcomeReason
+		}
+		runs = append(runs, entry)
+	}
+	out.Runs, out.RunsTruncated = &runs, &item.RunsTruncated
+	return out
 }
 
 func toOpenAPI(item recordingscheduleentity.RecordingSchedule) openapi.RecordingSchedule {

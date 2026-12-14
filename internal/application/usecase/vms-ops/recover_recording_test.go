@@ -35,7 +35,7 @@ func TestRecoverRecording_Success(t *testing.T) {
 				RootRecordingID: 77,
 			},
 		},
-		createResp: recordingentity.Recording{ID: 88, FilePath: "media/recordings/recovery-88.dav"},
+		createResp: recordingentity.Recording{ID: 88, FilePath: "media/recordings/recovery-88.dav", StartTime: now, DurationSeconds: 180},
 	}
 	engine := &recordingEngineSpy{accepted: true}
 	u := Usecase{
@@ -70,8 +70,8 @@ func TestRecoverRecording_Success(t *testing.T) {
 	if len(repo.linkCalls) != 1 || repo.linkCalls[0].replacementRecordingID != 88 {
 		t.Fatalf("linkCalls=%+v", repo.linkCalls)
 	}
-	if len(repo.rootCalls) != 1 || repo.rootCalls[0].rootRecordingID != 77 {
-		t.Fatalf("rootCalls=%+v", repo.rootCalls)
+	if out.Recording.RootRecordingID != 77 || len(repo.rootCalls) != 0 {
+		t.Fatalf("reserved root=%d, separate root writes=%+v", out.Recording.RootRecordingID, repo.rootCalls)
 	}
 	if engine.startRecordCalls != 1 {
 		t.Fatalf("startRecordCalls=%d want 1", engine.startRecordCalls)

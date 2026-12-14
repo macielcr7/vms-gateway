@@ -16,6 +16,7 @@ import (
 	devicehealthsnapshotrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/system/device_health_snapshot"
 	eventrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/system/event"
 	externaleventrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/system/external_event"
+	fleetrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/system/fleet_inventory"
 	webhookrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/system/webhook"
 )
 
@@ -42,7 +43,10 @@ type Usecase struct {
 	Events                eventrepo.Repository
 	ExternalEvents        externaleventrepo.Repository
 	DeviceHealthEvents    devicehealtheventrepo.Repository
+	Connectivity          devicehealtheventrepo.ConnectivityReporter
+	Storage               devicehealtheventrepo.StorageReporter
 	DeviceHealthSnapshots devicehealthsnapshotrepo.Repository
+	FleetInventory        fleetrepo.Repository
 	Webhooks              webhookrepo.Repository
 	AlertCounts           AlertCounter
 	Configs               configrepo.Repository

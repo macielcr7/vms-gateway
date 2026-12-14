@@ -119,17 +119,34 @@ func (h Handler) GetV1SystemDeviceHealthEvents(c *gin.Context, params openapi.Ge
 			return 0, nil, httpErr
 		}
 
-		items, err := h.ctx.Deps.SystemUC.ListDeviceHealthEvents(r.Context(), middleware.RequestContext(r), filter)
+		filter.IncludeAvailability = params.IncludeAvailability != nil && *params.IncludeAvailability
+		page, err := h.ctx.Deps.SystemUC.ListDeviceHealthEvents(r.Context(), middleware.RequestContext(r), filter)
 		if err != nil {
 			return 0, nil, middleware.MapError(err)
 		}
 
-		out := make([]openapi.SystemDeviceHealthEvent, 0, len(items))
-		for _, item := range items {
+		out := make([]openapi.SystemDeviceHealthEvent, 0, len(page.Items))
+		for _, item := range page.Items {
 			out = append(out, toOpenAPISystemDeviceHealthEvent(item))
 		}
 
-		return http.StatusOK, openapi.SystemDeviceHealthEventListResponse{Items: out}, nil
+		resp := openapi.SystemDeviceHealthEventListResponse{Items: out}
+		if a := page.Availability; a != nil {
+			resp.Availability = &openapi.DeviceAvailability{IncidentCount: int64(a.IncidentCount), RepeatCount: int64(a.RepeatCount), ResolvedCount: int64(a.ResolvedCount), MeanResolutionSeconds: a.MeanResolutionSeconds, LastFailureAt: a.LastFailureAt, LastResolutionAt: a.LastResolutionAt}
+			if filter.ResourceType == "camera" {
+				summary := resp.Availability
+				summary.SampleCount = int64Ptr(int64(a.SampleCount))
+				summary.ValidSampleCount = int64Ptr(int64(a.ValidSampleCount))
+				summary.NoVideoCount = int64Ptr(int64(a.NoVideoCount))
+				summary.FrozenCount = int64Ptr(int64(a.FrozenCount))
+				summary.DroppedPackets = int64Ptr(int64(a.DroppedPackets))
+				summary.QualityPartial = &a.QualityPartial
+				if a.SampleCount > 0 {
+					summary.SampledAvailabilityPercent = a.SampledAvailabilityPercent
+				}
+			}
+		}
+		return http.StatusOK, resp, nil
 	})
 }
 

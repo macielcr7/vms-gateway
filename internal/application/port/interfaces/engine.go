@@ -79,24 +79,27 @@ type IdleLiveStopper interface {
 }
 
 type StartRecordInput struct {
-	Dvr             DvrRuntime
-	CameraID        uint64
-	Channel         uint32
-	StreamType      camera.StreamType
-	DurationSeconds uint32
-	FilePath        string
-	RecordingID     uint64
+	Dvr                    DvrRuntime
+	CameraID               uint64
+	Channel                uint32
+	StreamType             camera.StreamType
+	DurationSeconds        uint32
+	FilePath               string
+	RecordingID            uint64
+	ScheduledEnd           time.Time
+	ContinuationGeneration uint64
 }
 
 type DownloadReplayInput struct {
-	Dvr             DvrRuntime
-	CameraID        uint64
-	Channel         uint32
-	StreamType      camera.StreamType
-	Start           time.Time
-	End             time.Time
-	FilePath        string
-	ReplaySessionID uint64
+	Dvr               DvrRuntime
+	CameraID          uint64
+	Channel           uint32
+	StreamType        camera.StreamType
+	Start             time.Time
+	End               time.Time
+	FilePath          string
+	ReplaySessionID   uint64
+	CaptureGeneration uint64
 }
 
 type MediaConversionConfigUpdateInput struct {

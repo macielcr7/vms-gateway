@@ -251,7 +251,7 @@ func (switchRecordingRepoStub) GetRecording(context.Context, requestcontext.Requ
 	panic("not used")
 }
 
-func (switchRecordingRepoStub) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
+func (switchRecordingRepoStub) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string, *uint64) error {
 	panic("not used")
 }
 

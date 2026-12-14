@@ -210,16 +210,18 @@ func Run(ctx context.Context, cfg config.Config) error {
 	var ssoBootstrapConfig *appinterfaces.SSOProviderConfig
 	if cfg.AuthSSOOIDCEnabled {
 		ssoBootstrapConfig = &appinterfaces.SSOProviderConfig{
-			ID:           cfg.AuthSSOOIDCProviderID,
-			Name:         cfg.AuthSSOOIDCProviderName,
-			Type:         "oidc",
-			IssuerURL:    cfg.AuthSSOOIDCIssuerURL,
-			ClientID:     cfg.AuthSSOOIDCClientID,
-			ClientSecret: cfg.AuthSSOOIDCClientSecret,
-			RedirectURL:  cfg.AuthSSOOIDCRedirectURL,
-			Scopes:       cfg.AuthSSOOIDCScopes,
+			ID:                  cfg.AuthSSOOIDCProviderID,
+			Name:                cfg.AuthSSOOIDCProviderName,
+			Type:                "oidc",
+			IssuerURL:           cfg.AuthSSOOIDCIssuerURL,
+			ClientID:            cfg.AuthSSOOIDCClientID,
+			ClientSecret:        cfg.AuthSSOOIDCClientSecret,
+			RedirectURL:         cfg.AuthSSOOIDCRedirectURL,
+			Scopes:              cfg.AuthSSOOIDCScopes,
+			AllowedEmailDomains: cfg.AuthSSOOIDCAllowedEmailDomains,
 		}
 	}
+	authUC.SSOBootstrapConfig = ssoBootstrapConfig
 	ssoProvider := ssooidc.New(ssooidc.Config{
 		Enabled:      cfg.AuthSSOOIDCEnabled,
 		ProviderID:   cfg.AuthSSOOIDCProviderID,
@@ -229,14 +231,18 @@ func Run(ctx context.Context, cfg config.Config) error {
 		ClientSecret: cfg.AuthSSOOIDCClientSecret,
 		RedirectURL:  cfg.AuthSSOOIDCRedirectURL,
 		Scopes:       cfg.AuthSSOOIDCScopes,
+		TrustedHosts: cfg.AuthSSOOIDCTrustedHosts,
 	})
-	ssoProviderFactory := ssooidc.NewRegistry()
+	ssoProviderFactory := ssooidc.NewRegistry(cfg.AuthSSOOIDCTrustedHosts...)
 	catalogUC := cataloguc.Usecase{
 		Condominiums: condominiumsRepo,
 		Dvrs:         dvrsRepo,
 		Cameras:      camerasRepo,
 	}
 	iamUC := iamuc.Usecase{
+		SSOBootstrapConfig: ssoBootstrapConfig,
+		SSOChecker:         ssooidc.ConnectionChecker{TrustedHosts: cfg.AuthSSOOIDCTrustedHosts},
+		SSOTests:           identityProvidersRepo,
 		Users:              usersRepo,
 		ServiceAccounts:    serviceAccountsRepo,
 		IdentityProviders:  identityProvidersRepo,
@@ -252,7 +258,10 @@ func Run(ctx context.Context, cfg config.Config) error {
 		Events:                systemAlertsRepo,
 		ExternalEvents:        systemExternalEventsRepo,
 		DeviceHealthEvents:    systemAlertsRepo,
+		Connectivity:          systemAlertsRepo,
+		Storage:               systemAlertsRepo,
 		DeviceHealthSnapshots: systemDeviceHealthSnapshotsRepo,
+		FleetInventory:        systemDeviceHealthSnapshotsRepo,
 		Webhooks:              systemWebhooksRepo,
 		AlertCounts:           systemAlertsRepo,
 		Configs:               systemConfigsRepo,
@@ -264,6 +273,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		EngineDirectory:       engineDir,
 	}
 	vmsUC := vmsopsuc.Usecase{
+		AutomaticDVRIDs:                         cfg.AutomaticDVRIDs,
 		Dvrs:                                    dvrsRepo,
 		Cameras:                                 camerasRepo,
 		Alerts:                                  systemAlertsRepo,
@@ -278,6 +288,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		RecordingPolicies:                       recordingPoliciesRepo,
 		RecordingPolicyBindings:                 recordingPolicyBindingsRepo,
 		RecordingSchedules:                      recordingSchedulesRepo,
+		RecordingRecovery:                       recordingSchedulesRepo,
 		Recordings:                              recordingsRepo,
 		RecordingConversions:                    recordingsRepo,
 		ReplaySessions:                          replaySessionsRepo,
@@ -314,28 +325,26 @@ func Run(ctx context.Context, cfg config.Config) error {
 	workers.Go(func() {
 		<-cleanupDone
 	})
-	if strings.TrimSpace(cfg.RabbitMQURL) != "" {
-		workers.Go(func() {
-			if err := manualConversionPublisher.Run(serviceCtx); err != nil {
-				slog.Warn("manual conversion publisher stopped", "err", err)
-			}
-		})
-		workers.Go(func() {
-			if err := dvrImportPublisher.Run(serviceCtx); err != nil {
-				slog.Warn("dvr import publisher stopped", "err", err)
-			}
-		})
-		workers.Go(func() {
-			worker := manualconversionrabbitmq.NewDvrImportWorker(manualconversionrabbitmq.DvrImportRuntimeConfig{
-				URL:            cfg.RabbitMQURL,
-				ReconnectDelay: cfg.RabbitMQReconnectDelay,
-				Prefetch:       1,
-			}, vmsUC, slog.Default())
-			if err := worker.Run(serviceCtx); err != nil {
-				slog.Warn("dvr import worker stopped", "err", err)
-			}
-		})
-	}
+	workers.Go(func() {
+		if err := manualConversionPublisher.Run(serviceCtx); err != nil {
+			slog.Warn("manual conversion publisher stopped", "err", err)
+		}
+	})
+	workers.Go(func() {
+		if err := dvrImportPublisher.Run(serviceCtx); err != nil {
+			slog.Warn("dvr import publisher stopped", "err", err)
+		}
+	})
+	workers.Go(func() {
+		worker := manualconversionrabbitmq.NewDvrImportWorker(manualconversionrabbitmq.DvrImportRuntimeConfig{
+			URL:            cfg.RabbitMQURL,
+			ReconnectDelay: cfg.RabbitMQReconnectDelay,
+			Prefetch:       1,
+		}, vmsUC, slog.Default())
+		if err := worker.Run(serviceCtx); err != nil {
+			slog.Warn("dvr import worker stopped", "err", err)
+		}
+	})
 	defer func() {
 		cancelService()
 		done := make(chan struct{})

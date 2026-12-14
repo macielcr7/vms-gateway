@@ -4,6 +4,10 @@ import (
 	"context"
 	"fmt"
 
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
+
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/iam/role_permission"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/iam/status"
@@ -105,7 +109,47 @@ func (r *Repository) DeleteRolePermission(ctx context.Context, rctx requestconte
 	return resp.GetDeleted(), nil
 }
 
+// ListPermissionsForRole loads the active permission keys granted to one role.
 func (r *Repository) ListPermissionsForRole(ctx context.Context, rctx requestcontext.RequestContext, roleID uint64) (map[string]struct{}, error) {
+	if roleID == 0 {
+		return nil, interfaces.ErrInvalidArgument
+	}
+
+	var out map[string]struct{}
+	var afterPermissionID uint64
+	requestContext := grpcdbshared.ToCommonRequestContext(rctx)
+	for {
+		resp, err := r.client.IAM.ListActiveRolePermissionKeys(ctx, &iampb.ListActiveRolePermissionKeysRequest{
+			Context:           requestContext,
+			RoleId:            roleID,
+			AfterPermissionId: afterPermissionID,
+		})
+		if err != nil {
+			if grpcstatus.Code(err) == codes.Unimplemented {
+				return r.listPermissionsForRoleLegacy(ctx, rctx, roleID)
+			}
+			return nil, grpcdbshared.MapGRPCError(err)
+		}
+
+		keys := resp.GetPermissionKeys()
+		if out == nil {
+			out = make(map[string]struct{}, len(keys))
+		}
+		for _, key := range keys {
+			out[key] = struct{}{}
+		}
+		next := resp.GetNextAfterPermissionId()
+		if next == 0 {
+			return out, nil
+		}
+		if next <= afterPermissionID {
+			return nil, fmt.Errorf("permission key cursor did not advance for role %d", roleID)
+		}
+		afterPermissionID = next
+	}
+}
+
+func (r *Repository) listPermissionsForRoleLegacy(ctx context.Context, rctx requestcontext.RequestContext, roleID uint64) (map[string]struct{}, error) {
 	permIDs := map[uint64]struct{}{}
 	out := map[string]struct{}{}
 	rolePermissionsPage := uint32(1)

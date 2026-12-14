@@ -38,14 +38,14 @@ func (f fakeAuthUsersRepo) AuthenticateUser(ctx context.Context, rctx requestcon
 
 type fakeSessionsRepo struct{}
 
-func (fakeSessionsRepo) CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error) {
+func (fakeSessionsRepo) CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID, authGeneration uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error) {
 	return 10, nil
 }
 func (fakeSessionsRepo) GetSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (session.Session, error) {
 	return session.Session{SessionID: sessionID, UserID: 1, RoleID: 2, IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 func (fakeSessionsRepo) GetSessionByRefreshTokenHash(ctx context.Context, rctx requestcontext.RequestContext, refreshTokenHash string) (session.Session, error) {
-	return session.Session{SessionID: 10, UserID: 1, RoleID: 2, ExpiresAt: time.Now().Add(time.Hour)}, nil
+	return session.Session{SessionID: 10, UserID: 1, RoleID: 2, IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 func (fakeSessionsRepo) RotateSessionRefreshTokenIfCurrent(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, expectedHash, refreshTokenHash string, expiresAt time.Time) (bool, error) {
 	return true, nil
@@ -62,14 +62,14 @@ type trackingSessionsRepo struct {
 	logoutUserID    uint64
 }
 
-func (r *trackingSessionsRepo) CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error) {
+func (r *trackingSessionsRepo) CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID, authGeneration uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error) {
 	return 10, nil
 }
 func (r *trackingSessionsRepo) GetSession(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (session.Session, error) {
 	return session.Session{SessionID: sessionID, UserID: 1, RoleID: 2, IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 func (r *trackingSessionsRepo) GetSessionByRefreshTokenHash(ctx context.Context, rctx requestcontext.RequestContext, refreshTokenHash string) (session.Session, error) {
-	return session.Session{SessionID: 10, UserID: 1, RoleID: 2, ExpiresAt: time.Now().Add(time.Hour)}, nil
+	return session.Session{SessionID: 10, UserID: 1, RoleID: 2, IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 func (r *trackingSessionsRepo) RotateSessionRefreshTokenIfCurrent(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64, expectedHash, refreshTokenHash string, expiresAt time.Time) (bool, error) {
 	return true, nil
@@ -134,7 +134,7 @@ func (f fakeIdentityProvidersRepo) UpsertIdentityProvider(ctx context.Context, r
 	if f.upsertFn != nil {
 		return f.upsertFn(ctx, rctx, in)
 	}
-	return iamidentityprovider.IdentityProvider{ID: 1, ProviderKey: in.ProviderKey, Name: in.Name, Type: in.Type, Status: iamstatus.EntityStatusActive, AllowEmailLinking: true}, nil
+	return iamidentityprovider.IdentityProvider{ID: 1, ProviderKey: in.ProviderKey, Name: in.Name, Type: in.Type, IssuerURL: in.IssuerURL, Status: iamstatus.EntityStatusActive, AllowEmailLinking: true, AllowedEmailDomains: []string{"empresa.test"}}, nil
 }
 
 type fakeRolesRepo struct {
@@ -179,8 +179,6 @@ type fakeExternalIdentitiesRepo struct {
 	getByIDFn      func(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) (iamexternalidentity.ExternalIdentity, error)
 	getBySubjectFn func(ctx context.Context, rctx requestcontext.RequestContext, identityProviderID uint64, subject string) (iamexternalidentity.ExternalIdentity, error)
 	getByUserFn    func(ctx context.Context, rctx requestcontext.RequestContext, identityProviderID, userID uint64) (iamexternalidentity.ExternalIdentity, error)
-	rebindFn       func(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID uint64) (iamexternalidentity.ExternalIdentity, error)
-	deleteFn       func(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) error
 	upsertFn       func(ctx context.Context, rctx requestcontext.RequestContext, in externalidentityrepo.UpsertInput) (iamexternalidentity.ExternalIdentity, error)
 }
 
@@ -212,17 +210,11 @@ func (f fakeExternalIdentitiesRepo) GetExternalIdentityByProviderUser(ctx contex
 	return iamexternalidentity.ExternalIdentity{}, interfaces.ErrNotFound
 }
 
-func (f fakeExternalIdentitiesRepo) RebindExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID uint64) (iamexternalidentity.ExternalIdentity, error) {
-	if f.rebindFn != nil {
-		return f.rebindFn(ctx, rctx, externalIdentityID, userID)
-	}
+func (f fakeExternalIdentitiesRepo) RebindExternalIdentity(context.Context, requestcontext.RequestContext, uint64, uint64, uint64) (iamexternalidentity.ExternalIdentity, error) {
 	return iamexternalidentity.ExternalIdentity{}, nil
 }
 
-func (f fakeExternalIdentitiesRepo) DeleteExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) error {
-	if f.deleteFn != nil {
-		return f.deleteFn(ctx, rctx, externalIdentityID)
-	}
+func (f fakeExternalIdentitiesRepo) DeleteExternalIdentity(context.Context, requestcontext.RequestContext, uint64, uint64) error {
 	return nil
 }
 
@@ -311,7 +303,7 @@ func TestUsecase_LoginWithSSO(t *testing.T) {
 			if st != iamstatus.EntityStatusActive {
 				t.Fatalf("status=%q", st)
 			}
-			return []iamuser.User{{ID: 9, RoleID: 7, Email: "OPERADOR@empresa.test"}}, pagination.Meta{Total: 1}, nil
+			return []iamuser.User{{ID: 9, RoleID: 7, Status: iamstatus.EntityStatusActive, Email: "OPERADOR@empresa.test"}}, pagination.Meta{Total: 1}, nil
 		}},
 		Sessions:    fakeSessionsRepo{},
 		TokenSigner: fakeSigner{},
@@ -325,7 +317,7 @@ func TestUsecase_LoginWithSSO(t *testing.T) {
 		RefreshTTL: 10 * time.Second,
 	}
 
-	res, err := uc.LoginWithSSO(context.Background(), requestcontext.RequestContext{}, interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", Type: "oidc", IssuerURL: "https://issuer.test"}, interfaces.SSOIdentity{ProviderID: "oidc", Email: "operador@empresa.test", Subject: "sub-1", FullName: "Operador"}, "ip", "ua", time.Now())
+	res, err := uc.LoginWithSSO(context.Background(), requestcontext.RequestContext{}, interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", Type: "oidc", IssuerURL: "https://issuer.test"}, interfaces.SSOIdentity{ProviderID: "oidc", EmailVerified: true, Email: "operador@empresa.test", Subject: "sub-1", FullName: "Operador"}, "ip", "ua", time.Now())
 	if err != nil {
 		t.Fatalf("LoginWithSSO err=%v", err)
 	}
@@ -343,7 +335,7 @@ func TestUsecase_LoginWithSSO_ReturnsUnauthorizedWhenUserIsNotMapped(t *testing.
 		IdentityProviders:  fakeIdentityProvidersRepo{},
 		ExternalIdentities: fakeExternalIdentitiesRepo{},
 		Users: fakeUsersRepo{listFn: func(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, _ uint64, _ iamstatus.EntityStatus, _ bool) ([]iamuser.User, pagination.Meta, error) {
-			return []iamuser.User{{ID: 9, RoleID: 7, Email: "outro@empresa.test"}}, pagination.Meta{Total: 1}, nil
+			return []iamuser.User{{ID: 9, RoleID: 7, Status: iamstatus.EntityStatusActive, Email: "outro@empresa.test"}}, pagination.Meta{Total: 1}, nil
 		}},
 		Sessions:    fakeSessionsRepo{},
 		TokenSigner: fakeSigner{},
@@ -357,7 +349,7 @@ func TestUsecase_LoginWithSSO_ReturnsUnauthorizedWhenUserIsNotMapped(t *testing.
 		RefreshTTL: 10 * time.Second,
 	}
 
-	_, err := uc.LoginWithSSO(context.Background(), requestcontext.RequestContext{}, interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC"}, interfaces.SSOIdentity{ProviderID: "oidc", Email: "operador@empresa.test", Subject: "sub-1"}, "ip", "ua", time.Now())
+	_, err := uc.LoginWithSSO(context.Background(), requestcontext.RequestContext{}, interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", IssuerURL: "https://issuer.test"}, interfaces.SSOIdentity{ProviderID: "oidc", EmailVerified: true, Email: "operador@empresa.test", Subject: "sub-1"}, "ip", "ua", time.Now())
 	if !errors.Is(err, interfaces.ErrUnauthorized) {
 		t.Fatalf("expected unauthorized, got %v", err)
 	}
@@ -369,7 +361,7 @@ func TestUsecase_LoginWithSSO_ReturnsUnauthorizedWhenUserIsNotMapped(t *testing.
 func TestUsecase_LoginWithSSO_UsesExistingExplicitBinding(t *testing.T) {
 	uc := Usecase{
 		IdentityProviders: fakeIdentityProvidersRepo{upsertFn: func(_ context.Context, _ requestcontext.RequestContext, in identityproviderrepo.UpsertInput) (iamidentityprovider.IdentityProvider, error) {
-			return iamidentityprovider.IdentityProvider{ID: 11, ProviderKey: in.ProviderKey, Name: in.Name, Type: in.Type, Status: iamstatus.EntityStatusActive, AllowEmailLinking: true}, nil
+			return iamidentityprovider.IdentityProvider{ID: 11, ProviderKey: in.ProviderKey, Name: in.Name, Type: in.Type, IssuerURL: in.IssuerURL, Status: iamstatus.EntityStatusActive, AllowEmailLinking: false}, nil
 		}},
 		ExternalIdentities: fakeExternalIdentitiesRepo{
 			getBySubjectFn: func(_ context.Context, _ requestcontext.RequestContext, identityProviderID uint64, subject string) (iamexternalidentity.ExternalIdentity, error) {
@@ -387,7 +379,7 @@ func TestUsecase_LoginWithSSO_UsesExistingExplicitBinding(t *testing.T) {
 		RefreshTTL:  10 * time.Second,
 	}
 
-	res, err := uc.LoginWithSSO(context.Background(), requestcontext.RequestContext{}, interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC"}, interfaces.SSOIdentity{ProviderID: "oidc", Email: "operador@empresa.test", Subject: "sub-1"}, "ip", "ua", time.Now())
+	res, err := uc.LoginWithSSO(context.Background(), requestcontext.RequestContext{}, interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", IssuerURL: "https://issuer.test"}, interfaces.SSOIdentity{ProviderID: "oidc", Subject: "sub-1"}, "ip", "ua", time.Now())
 	if err != nil {
 		t.Fatalf("LoginWithSSO err=%v", err)
 	}
@@ -403,15 +395,17 @@ func TestUsecase_LoginWithSSO_SyncsMappedRole(t *testing.T) {
 		IdentityProviders: fakeIdentityProvidersRepo{
 			upsertFn: func(_ context.Context, _ requestcontext.RequestContext, in identityproviderrepo.UpsertInput) (iamidentityprovider.IdentityProvider, error) {
 				return iamidentityprovider.IdentityProvider{
-					ID:                11,
-					ProviderKey:       in.ProviderKey,
-					Name:              in.Name,
-					Type:              in.Type,
-					Status:            iamstatus.EntityStatusActive,
-					AllowEmailLinking: true,
-					SyncRole:          true,
-					RoleClaimKey:      "groups",
-					RoleMappings:      []iamidentityprovider.RoleClaimMapping{{ClaimValue: "VMS_ADMIN", RoleID: 11}},
+					ID:                  11,
+					ProviderKey:         in.ProviderKey,
+					Name:                in.Name,
+					Type:                in.Type,
+					IssuerURL:           in.IssuerURL,
+					Status:              iamstatus.EntityStatusActive,
+					AllowEmailLinking:   true,
+					AllowedEmailDomains: []string{"empresa.test"},
+					SyncRole:            true,
+					RoleClaimKey:        "groups",
+					RoleMappings:        []iamidentityprovider.RoleClaimMapping{{ClaimValue: "VMS_ADMIN", RoleID: 11}},
 				}, nil
 			},
 		},
@@ -425,7 +419,7 @@ func TestUsecase_LoginWithSSO_SyncsMappedRole(t *testing.T) {
 		},
 		Users: fakeUsersRepo{
 			listFn: func(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, _ uint64, _ iamstatus.EntityStatus, _ bool) ([]iamuser.User, pagination.Meta, error) {
-				return []iamuser.User{{ID: 9, RoleID: 7, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
+				return []iamuser.User{{ID: 9, RoleID: 7, Status: iamstatus.EntityStatusActive, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
 			},
 			updateFn: func(_ context.Context, _ requestcontext.RequestContext, userID uint64, patch iamuser.UserPatch) (iamuser.User, error) {
 				if userID != 9 {
@@ -447,11 +441,12 @@ func TestUsecase_LoginWithSSO_SyncsMappedRole(t *testing.T) {
 	res, err := uc.LoginWithSSO(
 		context.Background(),
 		requestcontext.RequestContext{},
-		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC"},
+		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", IssuerURL: "https://issuer.test"},
 		interfaces.SSOIdentity{
-			ProviderID: "oidc",
-			Email:      "operador@empresa.test",
-			Subject:    "sub-1",
+			ProviderID:    "oidc",
+			EmailVerified: true,
+			Email:         "operador@empresa.test",
+			Subject:       "sub-1",
 			Claims: map[string][]string{
 				"groups": {"VMS_ADMIN"},
 			},
@@ -476,22 +471,24 @@ func TestUsecase_LoginWithSSO_SyncsConfiguredProfileFields(t *testing.T) {
 		IdentityProviders: fakeIdentityProvidersRepo{
 			upsertFn: func(_ context.Context, _ requestcontext.RequestContext, in identityproviderrepo.UpsertInput) (iamidentityprovider.IdentityProvider, error) {
 				return iamidentityprovider.IdentityProvider{
-					ID:                 11,
-					ProviderKey:        in.ProviderKey,
-					Name:               in.Name,
-					Type:               in.Type,
-					Status:             iamstatus.EntityStatusActive,
-					AllowEmailLinking:  true,
-					SyncEmail:          true,
-					SyncFullName:       true,
-					SyncRole:           false,
-					DepartmentClaimKey: "department",
+					ID:                  11,
+					ProviderKey:         in.ProviderKey,
+					Name:                in.Name,
+					Type:                in.Type,
+					IssuerURL:           in.IssuerURL,
+					Status:              iamstatus.EntityStatusActive,
+					AllowEmailLinking:   true,
+					AllowedEmailDomains: []string{"empresa.test"},
+					SyncEmail:           true,
+					SyncFullName:        true,
+					SyncRole:            false,
+					DepartmentClaimKey:  "department",
 				}, nil
 			},
 		},
 		ExternalIdentities: fakeExternalIdentitiesRepo{
-			getBySubjectFn: func(_ context.Context, _ requestcontext.RequestContext, _ uint64, _ string) (iamexternalidentity.ExternalIdentity, error) {
-				return iamexternalidentity.ExternalIdentity{}, interfaces.ErrNotFound
+			getBySubjectFn: func(_ context.Context, _ requestcontext.RequestContext, providerID uint64, subject string) (iamexternalidentity.ExternalIdentity, error) {
+				return iamexternalidentity.ExternalIdentity{ID: 1, IdentityProviderID: providerID, UserID: 9, ExternalSubject: subject}, nil
 			},
 			getByUserFn: func(_ context.Context, _ requestcontext.RequestContext, _ uint64, _ uint64) (iamexternalidentity.ExternalIdentity, error) {
 				return iamexternalidentity.ExternalIdentity{}, interfaces.ErrNotFound
@@ -499,7 +496,7 @@ func TestUsecase_LoginWithSSO_SyncsConfiguredProfileFields(t *testing.T) {
 		},
 		Users: fakeUsersRepo{
 			listFn: func(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, _ uint64, _ iamstatus.EntityStatus, _ bool) ([]iamuser.User, pagination.Meta, error) {
-				return []iamuser.User{{ID: 9, RoleID: 7, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
+				return []iamuser.User{{ID: 9, RoleID: 7, Status: iamstatus.EntityStatusActive, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
 			},
 			getFn: func(_ context.Context, _ requestcontext.RequestContext, userID uint64) (iamuser.User, error) {
 				return iamuser.User{
@@ -546,12 +543,13 @@ func TestUsecase_LoginWithSSO_SyncsConfiguredProfileFields(t *testing.T) {
 	res, err := uc.LoginWithSSO(
 		context.Background(),
 		requestcontext.RequestContext{},
-		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC"},
+		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", IssuerURL: "https://issuer.test"},
 		interfaces.SSOIdentity{
-			ProviderID: "oidc",
-			Email:      "operador@empresa.test",
-			Subject:    "sub-1",
-			FullName:   "Operador Atualizado",
+			ProviderID:    "oidc",
+			EmailVerified: true,
+			Email:         "operador@empresa.test",
+			Subject:       "sub-1",
+			FullName:      "Operador Atualizado",
 			Claims: map[string][]string{
 				"department": {"security"},
 			},
@@ -573,15 +571,17 @@ func TestUsecase_LoginWithSSO_DoesNotSyncRoleWhenProviderDisablesRoleSync(t *tes
 		IdentityProviders: fakeIdentityProvidersRepo{
 			upsertFn: func(_ context.Context, _ requestcontext.RequestContext, in identityproviderrepo.UpsertInput) (iamidentityprovider.IdentityProvider, error) {
 				return iamidentityprovider.IdentityProvider{
-					ID:                11,
-					ProviderKey:       in.ProviderKey,
-					Name:              in.Name,
-					Type:              in.Type,
-					Status:            iamstatus.EntityStatusActive,
-					AllowEmailLinking: true,
-					SyncRole:          false,
-					RoleClaimKey:      "groups",
-					RoleMappings:      []iamidentityprovider.RoleClaimMapping{{ClaimValue: "VMS_ADMIN", RoleID: 11}},
+					ID:                  11,
+					ProviderKey:         in.ProviderKey,
+					Name:                in.Name,
+					Type:                in.Type,
+					IssuerURL:           in.IssuerURL,
+					Status:              iamstatus.EntityStatusActive,
+					AllowEmailLinking:   true,
+					AllowedEmailDomains: []string{"empresa.test"},
+					SyncRole:            false,
+					RoleClaimKey:        "groups",
+					RoleMappings:        []iamidentityprovider.RoleClaimMapping{{ClaimValue: "VMS_ADMIN", RoleID: 11}},
 				}, nil
 			},
 		},
@@ -595,7 +595,7 @@ func TestUsecase_LoginWithSSO_DoesNotSyncRoleWhenProviderDisablesRoleSync(t *tes
 		},
 		Users: fakeUsersRepo{
 			listFn: func(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, _ uint64, _ iamstatus.EntityStatus, _ bool) ([]iamuser.User, pagination.Meta, error) {
-				return []iamuser.User{{ID: 9, RoleID: 7, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
+				return []iamuser.User{{ID: 9, RoleID: 7, Status: iamstatus.EntityStatusActive, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
 			},
 			getFn: func(_ context.Context, _ requestcontext.RequestContext, userID uint64) (iamuser.User, error) {
 				return iamuser.User{ID: userID, RoleID: 7, Email: "operador@empresa.test", Status: iamstatus.EntityStatusActive}, nil
@@ -616,11 +616,12 @@ func TestUsecase_LoginWithSSO_DoesNotSyncRoleWhenProviderDisablesRoleSync(t *tes
 	res, err := uc.LoginWithSSO(
 		context.Background(),
 		requestcontext.RequestContext{},
-		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC"},
+		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", IssuerURL: "https://issuer.test"},
 		interfaces.SSOIdentity{
-			ProviderID: "oidc",
-			Email:      "operador@empresa.test",
-			Subject:    "sub-1",
+			ProviderID:    "oidc",
+			EmailVerified: true,
+			Email:         "operador@empresa.test",
+			Subject:       "sub-1",
 			Claims: map[string][]string{
 				"groups": {"VMS_ADMIN"},
 			},
@@ -646,6 +647,7 @@ func TestUsecase_LoginWithSSO_DeniesEmailBootstrapWhenProviderIsStrict(t *testin
 					ProviderKey:       in.ProviderKey,
 					Name:              in.Name,
 					Type:              in.Type,
+					IssuerURL:         in.IssuerURL,
 					Status:            iamstatus.EntityStatusActive,
 					AllowEmailLinking: false,
 				}, nil
@@ -658,7 +660,7 @@ func TestUsecase_LoginWithSSO_DeniesEmailBootstrapWhenProviderIsStrict(t *testin
 		},
 		Users: fakeUsersRepo{
 			listFn: func(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, _ uint64, _ iamstatus.EntityStatus, _ bool) ([]iamuser.User, pagination.Meta, error) {
-				return []iamuser.User{{ID: 9, RoleID: 7, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
+				return []iamuser.User{{ID: 9, RoleID: 7, Status: iamstatus.EntityStatusActive, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
 			},
 		},
 		Sessions:    fakeSessionsRepo{},
@@ -670,8 +672,8 @@ func TestUsecase_LoginWithSSO_DeniesEmailBootstrapWhenProviderIsStrict(t *testin
 	_, err := uc.LoginWithSSO(
 		context.Background(),
 		requestcontext.RequestContext{},
-		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC"},
-		interfaces.SSOIdentity{ProviderID: "oidc", Email: "operador@empresa.test", Subject: "sub-1"},
+		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", IssuerURL: "https://issuer.test"},
+		interfaces.SSOIdentity{ProviderID: "oidc", EmailVerified: true, Email: "operador@empresa.test", Subject: "sub-1"},
 		"ip",
 		"ua",
 		time.Now(),
@@ -690,6 +692,7 @@ func TestUsecase_LoginWithSSO_DeniesEmailWhenDomainIsNotAllowed(t *testing.T) {
 					ProviderKey:         in.ProviderKey,
 					Name:                in.Name,
 					Type:                in.Type,
+					IssuerURL:           in.IssuerURL,
 					Status:              iamstatus.EntityStatusActive,
 					AllowEmailLinking:   true,
 					AllowedEmailDomains: []string{"empresa.test"},
@@ -699,7 +702,7 @@ func TestUsecase_LoginWithSSO_DeniesEmailWhenDomainIsNotAllowed(t *testing.T) {
 		ExternalIdentities: fakeExternalIdentitiesRepo{},
 		Users: fakeUsersRepo{
 			listFn: func(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, _ uint64, _ iamstatus.EntityStatus, _ bool) ([]iamuser.User, pagination.Meta, error) {
-				return []iamuser.User{{ID: 9, RoleID: 7, Email: "operador@outra.test"}}, pagination.Meta{Total: 1}, nil
+				return []iamuser.User{{ID: 9, RoleID: 7, Status: iamstatus.EntityStatusActive, Email: "operador@outra.test"}}, pagination.Meta{Total: 1}, nil
 			},
 		},
 		Sessions:    fakeSessionsRepo{},
@@ -711,8 +714,8 @@ func TestUsecase_LoginWithSSO_DeniesEmailWhenDomainIsNotAllowed(t *testing.T) {
 	_, err := uc.LoginWithSSO(
 		context.Background(),
 		requestcontext.RequestContext{},
-		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC"},
-		interfaces.SSOIdentity{ProviderID: "oidc", Email: "operador@outra.test", Subject: "sub-1"},
+		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", IssuerURL: "https://issuer.test"},
+		interfaces.SSOIdentity{ProviderID: "oidc", EmailVerified: true, Email: "operador@outra.test", Subject: "sub-1"},
 		"ip",
 		"ua",
 		time.Now(),
@@ -727,12 +730,14 @@ func TestUsecase_LoginWithSSO_DeniesWhenRequiredClaimsAreNotSatisfied(t *testing
 		IdentityProviders: fakeIdentityProvidersRepo{
 			upsertFn: func(_ context.Context, _ requestcontext.RequestContext, in identityproviderrepo.UpsertInput) (iamidentityprovider.IdentityProvider, error) {
 				return iamidentityprovider.IdentityProvider{
-					ID:                11,
-					ProviderKey:       in.ProviderKey,
-					Name:              in.Name,
-					Type:              in.Type,
-					Status:            iamstatus.EntityStatusActive,
-					AllowEmailLinking: true,
+					ID:                  11,
+					ProviderKey:         in.ProviderKey,
+					Name:                in.Name,
+					Type:                in.Type,
+					IssuerURL:           in.IssuerURL,
+					Status:              iamstatus.EntityStatusActive,
+					AllowEmailLinking:   true,
+					AllowedEmailDomains: []string{"empresa.test"},
 					RequiredClaims: []iamidentityprovider.RequiredClaim{
 						{ClaimKey: "groups", AllowedValues: []string{"VMS_ADMIN"}},
 						{ClaimKey: "department", AllowedValues: []string{"security"}},
@@ -743,7 +748,7 @@ func TestUsecase_LoginWithSSO_DeniesWhenRequiredClaimsAreNotSatisfied(t *testing
 		ExternalIdentities: fakeExternalIdentitiesRepo{},
 		Users: fakeUsersRepo{
 			listFn: func(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, _ uint64, _ iamstatus.EntityStatus, _ bool) ([]iamuser.User, pagination.Meta, error) {
-				return []iamuser.User{{ID: 9, RoleID: 7, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
+				return []iamuser.User{{ID: 9, RoleID: 7, Status: iamstatus.EntityStatusActive, Email: "operador@empresa.test"}}, pagination.Meta{Total: 1}, nil
 			},
 		},
 		Sessions:    fakeSessionsRepo{},
@@ -755,11 +760,12 @@ func TestUsecase_LoginWithSSO_DeniesWhenRequiredClaimsAreNotSatisfied(t *testing
 	_, err := uc.LoginWithSSO(
 		context.Background(),
 		requestcontext.RequestContext{},
-		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC"},
+		interfaces.SSOProviderDescriptor{ID: "oidc", Name: "OIDC", IssuerURL: "https://issuer.test"},
 		interfaces.SSOIdentity{
-			ProviderID: "oidc",
-			Email:      "operador@empresa.test",
-			Subject:    "sub-1",
+			ProviderID:    "oidc",
+			EmailVerified: true,
+			Email:         "operador@empresa.test",
+			Subject:       "sub-1",
 			Claims: map[string][]string{
 				"groups":     {"VMS_OPERATIONS"},
 				"department": {"security"},

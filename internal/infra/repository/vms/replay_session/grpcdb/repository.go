@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	vmsopsuc "github.com/macielcr7/vms-gateway/internal/application/usecase/vms-ops"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/vms/replay_session"
@@ -73,8 +74,10 @@ func mapReplaySessionEntity(item *mediapb.ReplaySession) (replaysession.ReplaySe
 		FilePath:             item.FilePath,
 		ConversionStatus:     toPortsConversionStatus(item.ConversionStatus),
 		ConversionGeneration: item.ConversionGeneration,
+		CaptureGeneration:    item.GetCaptureGeneration(),
 		SourceFrameRate:      item.GetSourceFrameRate(),
 		Mp4FilePath:          item.Mp4FilePath,
+		Mp4DurationSeconds:   grpcdbshared.MeasuredMP4Duration(item.GetMp4DurationSeconds()),
 	}, nil
 }
 
@@ -101,11 +104,18 @@ func (r *Repository) ListReplaySessions(ctx context.Context, rctx requestcontext
 		DvrId:    filter.DvrID,
 		CameraId: filter.CameraID,
 		Status:   status,
+		From:     grpcdbshared.TimeToTsOptional(filter.From),
+		To:       grpcdbshared.TimeToTsOptional(filter.To),
 	})
 	if err != nil {
 		return nil, domainpagination.Meta{}, grpcdbshared.MapGRPCError(err)
 	}
 
+	// Older servers ignore unknown protobuf fields and return an unfiltered
+	// total. Never present their result as a valid timeline, even on empty pages.
+	if (filter.From != nil || filter.To != nil) && !resp.GetTimeWindowApplied() {
+		return nil, domainpagination.Meta{}, interfaces.ErrUnavailable
+	}
 	items := make([]replaysession.ReplaySession, 0, len(resp.GetItems()))
 	for _, item := range resp.GetItems() {
 		mapped, mapErr := mapReplaySessionEntity(item)
@@ -146,20 +156,7 @@ func (r *Repository) GetReplaySession(ctx context.Context, rctx requestcontext.R
 }
 
 func (r *Repository) UpdateReplaySessionStatus(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, status, conversionError, sourceFrameRate string) error {
-	var st commonpb.ReplayStatus
-	switch status {
-	case "pending":
-		st = commonpb.ReplayStatus_REPLAY_STATUS_PENDING
-	case "downloading":
-		st = commonpb.ReplayStatus_REPLAY_STATUS_DOWNLOADING
-	case "completed":
-		st = commonpb.ReplayStatus_REPLAY_STATUS_COMPLETED
-	case "failed":
-		st = commonpb.ReplayStatus_REPLAY_STATUS_FAILED
-	default:
-		st = commonpb.ReplayStatus_REPLAY_STATUS_UNSPECIFIED
-	}
-
+	st := toCommonReplayStatus(status)
 	req := &mediapb.UpdateReplaySessionRequest{
 		Context:         grpcdbshared.ToCommonRequestContext(rctx),
 		ReplaySessionId: replaySessionID,
@@ -173,6 +170,21 @@ func (r *Repository) UpdateReplaySessionStatus(ctx context.Context, rctx request
 	}
 	_, err := r.client.Media.UpdateReplaySession(ctx, req)
 	return grpcdbshared.MapGRPCError(err)
+}
+
+func toCommonReplayStatus(status string) commonpb.ReplayStatus {
+	switch status {
+	case "pending":
+		return commonpb.ReplayStatus_REPLAY_STATUS_PENDING
+	case "downloading":
+		return commonpb.ReplayStatus_REPLAY_STATUS_DOWNLOADING
+	case "completed":
+		return commonpb.ReplayStatus_REPLAY_STATUS_COMPLETED
+	case "failed":
+		return commonpb.ReplayStatus_REPLAY_STATUS_FAILED
+	default:
+		return commonpb.ReplayStatus_REPLAY_STATUS_UNSPECIFIED
+	}
 }
 
 func (r *Repository) UpdateReplaySessionConversion(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, patch vmsopsuc.ConversionUpdatePatch) (bool, error) {
@@ -203,28 +215,32 @@ func (r *Repository) UpdateReplaySessionConversion(ctx context.Context, rctx req
 	return resp.GetUpdated(), nil
 }
 
-func (r *Repository) ResetReplaySessionForRecover(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64) error {
-	pendingStatus := commonpb.ReplayStatus_REPLAY_STATUS_PENDING
-	pendingConversion := commonpb.ConversionStatus_CONVERSION_STATUS_PENDING
-	empty := ""
-	var zeroSize uint64
-	var zeroDuration float32
-	originalDeleted := false
-
-	_, err := r.client.Media.UpdateReplaySession(ctx, &mediapb.UpdateReplaySessionRequest{
-		Context:            grpcdbshared.ToCommonRequestContext(rctx),
-		ReplaySessionId:    replaySessionID,
-		Status:             &pendingStatus,
-		ConversionStatus:   &pendingConversion,
-		SourceFrameRate:    &empty,
-		Mp4FileName:        &empty,
-		Mp4FilePath:        &empty,
-		Mp4FileSize:        &zeroSize,
-		Mp4DurationSeconds: &zeroDuration,
-		ConversionError:    &empty,
-		OriginalDeleted:    &originalDeleted,
+func (r *Repository) ReserveReplayRecovery(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID, expectedGeneration uint64) (replaysession.ReplaySession, bool, error) {
+	resp, err := r.client.Media.ReserveReplayRecovery(ctx, &mediapb.ReserveReplayRecoveryRequest{
+		Context:                   grpcdbshared.ToCommonRequestContext(rctx),
+		ReplaySessionId:           replaySessionID,
+		ExpectedCaptureGeneration: expectedGeneration,
 	})
-	return grpcdbshared.MapGRPCError(err)
+	if err != nil {
+		return replaysession.ReplaySession{}, false, grpcdbshared.MapGRPCError(err)
+	}
+	session, err := mapReplaySessionEntity(resp.GetReplaySession())
+	return session, resp.GetReserved(), err
+}
+
+func (r *Repository) UpdateReplayCapture(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID, generation uint64, status, captureError, sourceFrameRate string) (replaysessionrepo.CaptureResult, error) {
+	resp, err := r.client.Media.UpdateReplayCapture(ctx, &mediapb.UpdateReplayCaptureRequest{
+		Context:           grpcdbshared.ToCommonRequestContext(rctx),
+		ReplaySessionId:   replaySessionID,
+		CaptureGeneration: generation,
+		Status:            toCommonReplayStatus(status),
+		Error:             captureError,
+		SourceFrameRate:   sourceFrameRate,
+	})
+	if err != nil {
+		return replaysessionrepo.CaptureResult{}, grpcdbshared.MapGRPCError(err)
+	}
+	return replaysessionrepo.CaptureResult{Accepted: resp.GetAccepted(), Changed: resp.GetChanged()}, nil
 }
 
 func toCommonConversionStatus(value string) (commonpb.ConversionStatus, bool) {

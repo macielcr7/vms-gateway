@@ -2,7 +2,9 @@ package grpcdb
 
 import (
 	"context"
-	"time"
+	"errors"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	activitylogrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/auth/activity_log"
@@ -49,13 +51,57 @@ func (r *Repository) List(ctx context.Context, rctx requestcontext.RequestContex
 		return nil, pagination.Meta{}, grpcdbshared.MapGRPCError(err)
 	}
 
-	items := make([]activitylogrepo.ActivityLog, 0, len(resp.GetItems()))
-	for _, item := range resp.GetItems() {
-		createdAt := time.Time{}
-		if item.GetCreatedAt() != nil {
-			createdAt = item.GetCreatedAt().AsTime().UTC()
+	return toDomainActivityLogs(resp.GetItems()), pagination.Meta{
+		Page:    p.Page,
+		PerPage: p.PerPage,
+		Total:   resp.GetTotal(),
+	}, nil
+}
+
+// ListPage loads one cursor page of auth activity logs without a total.
+func (r *Repository) ListPage(ctx context.Context, rctx requestcontext.RequestContext, filter activitylogrepo.ListFilter, before *activitylogrepo.Cursor) ([]activitylogrepo.ActivityLog, *activitylogrepo.Cursor, error) {
+	req := &authpb.ListUserActivityLogsPageRequest{
+		Context: grpcdbshared.ToCommonRequestContext(rctx),
+		UserId:  filter.UserID,
+		Action:  filter.Action,
+	}
+	if before != nil {
+		req.Before = &authpb.UserActivityLogCursor{CreatedAt: timestamppb.New(before.CreatedAt), LogId: before.LogID}
+	}
+	resp, err := r.client.Auth.ListUserActivityLogsPage(ctx, req)
+	if err != nil {
+		return nil, nil, grpcdbshared.MapGRPCError(err)
+	}
+	var next *activitylogrepo.Cursor
+	if cursor := resp.GetNext(); cursor != nil {
+		if cursor.GetLogId() == 0 || cursor.GetCreatedAt().CheckValid() != nil {
+			return nil, nil, errors.New("invalid activity log cursor returned by Database")
 		}
-		items = append(items, activitylogrepo.ActivityLog{
+		next = &activitylogrepo.Cursor{CreatedAt: grpcdbshared.TsToTime(cursor.GetCreatedAt()), LogID: cursor.GetLogId()}
+	}
+	return toDomainActivityLogs(resp.GetItems()), next, nil
+}
+
+func (r *Repository) CountActivityLogs(ctx context.Context, rctx requestcontext.RequestContext, filter activitylogrepo.ListFilter) (uint64, error) {
+	req := &authpb.CountUserActivityLogsRequest{
+		Context: grpcdbshared.ToCommonRequestContext(rctx),
+		UserId:  filter.UserID,
+		Action:  filter.Action,
+	}
+	if !filter.CreatedSince.IsZero() {
+		req.CreatedSince = timestamppb.New(filter.CreatedSince.UTC())
+	}
+	resp, err := r.client.Auth.CountUserActivityLogs(ctx, req)
+	if err != nil {
+		return 0, grpcdbshared.MapGRPCError(err)
+	}
+	return resp.GetTotal(), nil
+}
+
+func toDomainActivityLogs(items []*authpb.UserActivityLog) []activitylogrepo.ActivityLog {
+	out := make([]activitylogrepo.ActivityLog, 0, len(items))
+	for _, item := range items {
+		out = append(out, activitylogrepo.ActivityLog{
 			ID:           item.GetId(),
 			UserID:       item.GetUserId(),
 			Action:       item.GetAction(),
@@ -65,27 +111,11 @@ func (r *Repository) List(ctx context.Context, rctx requestcontext.RequestContex
 			IPAddress:    item.GetIpAddress(),
 			UserAgent:    item.GetUserAgent(),
 			SessionID:    item.GetSessionId(),
-			CreatedAt:    createdAt,
+			CreatedAt:    grpcdbshared.TsToTime(item.GetCreatedAt()),
 		})
 	}
-
-	return items, pagination.Meta{
-		Page:    p.Page,
-		PerPage: p.PerPage,
-		Total:   resp.GetTotal(),
-	}, nil
-}
-
-func (r *Repository) CountActivityLogs(ctx context.Context, rctx requestcontext.RequestContext, filter activitylogrepo.ListFilter) (uint64, error) {
-	resp, err := r.client.Auth.CountUserActivityLogs(ctx, &authpb.CountUserActivityLogsRequest{
-		Context: grpcdbshared.ToCommonRequestContext(rctx),
-		UserId:  filter.UserID,
-		Action:  filter.Action,
-	})
-	if err != nil {
-		return 0, grpcdbshared.MapGRPCError(err)
-	}
-	return resp.GetTotal(), nil
+	return out
 }
 
 var _ activitylogrepo.Repository = (*Repository)(nil)
+var _ activitylogrepo.PageRepository = (*Repository)(nil)

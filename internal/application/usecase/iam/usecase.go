@@ -13,6 +13,9 @@ import (
 )
 
 type Usecase struct {
+	SSOBootstrapConfig *interfaces.SSOProviderConfig
+	SSOChecker         ConnectionChecker
+	SSOTests           identityproviderrepo.ConnectionTestRecorder
 	Users              userrepo.Repository
 	ServiceAccounts    serviceaccountrepo.Repository
 	IdentityProviders  identityproviderrepo.Repository

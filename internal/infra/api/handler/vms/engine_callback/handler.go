@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -25,10 +26,13 @@ func New(ctx *shared.Context) Handler {
 }
 
 type completeRecordingRequestDTO struct {
-	RecordingID     int64   `json:"recording_id" valid:"required~must be greater than 0,positive"`
-	Status          string  `json:"status" valid:"required,in(completed|failed)"`
-	Message         *string `json:"message,omitempty" valid:"optional,stringlength(0|500)"`
-	SourceFrameRate string  `json:"source_frame_rate,omitempty" valid:"optional,stringlength(0|64)"`
+	CapturedDurationMS     *uint64 `json:"captured_duration_ms,omitempty" valid:"optional"`
+	RecordingID            int64   `json:"recording_id" valid:"required~must be greater than 0,positive"`
+	ContinuationGeneration uint64  `json:"continuation_generation,omitempty"`
+	StartToken             string  `json:"start_token,omitempty"`
+	Status                 string  `json:"status" valid:"required,in(completed|failed)"`
+	Message                *string `json:"message,omitempty" valid:"optional,stringlength(0|500)"`
+	SourceFrameRate        string  `json:"source_frame_rate,omitempty" valid:"optional,stringlength(0|64)"`
 }
 
 func (r *completeRecordingRequestDTO) Normalize() {
@@ -41,9 +45,10 @@ func (r *completeRecordingRequestDTO) Normalize() {
 }
 
 type completeReplayRequestDTO struct {
-	ReplaySessionID int64  `json:"replay_session_id" valid:"required~must be greater than 0,positive"`
-	Status          string `json:"status" valid:"required,in(completed|failed)"`
-	SourceFrameRate string `json:"source_frame_rate,omitempty" valid:"optional,stringlength(0|64)"`
+	ReplaySessionID   int64  `json:"replay_session_id" valid:"required~must be greater than 0,positive"`
+	CaptureGeneration uint64 `json:"capture_generation,omitempty"`
+	Status            string `json:"status" valid:"required,in(completed|failed)"`
+	SourceFrameRate   string `json:"source_frame_rate,omitempty" valid:"optional,stringlength(0|64)"`
 }
 
 func (r *completeReplayRequestDTO) Normalize() {
@@ -84,13 +89,24 @@ func (h Handler) PostInternalV1EngineRecordingsComplete(c *gin.Context) {
 			return 0, nil, httpErr
 		}
 
-		err := h.ctx.Deps.VmsUC.CompleteRecording(r.Context(), serviceRequestContext(r), vmsopsuc.CompleteRecordingInput{
-			RecordingID:     uint64(req.RecordingID),
-			Status:          req.Status,
-			Message:         optionalStringValue(req.Message),
-			SourceFrameRate: req.SourceFrameRate,
-		})
-		if err != nil {
+		input := vmsopsuc.CompleteRecordingInput{
+			RecordingID:            uint64(req.RecordingID),
+			Status:                 req.Status,
+			Message:                optionalStringValue(req.Message),
+			SourceFrameRate:        req.SourceFrameRate,
+			CapturedDurationMS:     req.CapturedDurationMS,
+			ContinuationGeneration: req.ContinuationGeneration,
+			StartToken:             req.StartToken,
+		}
+		if c.FullPath() == "/internal/v1/engine/recordings/continuations/complete" {
+			accepted, err := h.ctx.Deps.VmsUC.CompleteRecordingContinuation(r.Context(), serviceRequestContext(r), input)
+			if err != nil {
+				return 0, nil, middleware.MapError(err)
+			}
+			if !accepted {
+				return http.StatusOK, gin.H{"accepted": false}, nil
+			}
+		} else if err := h.ctx.Deps.VmsUC.CompleteRecording(r.Context(), serviceRequestContext(r), input); err != nil {
 			return 0, nil, middleware.MapError(err)
 		}
 
@@ -107,13 +123,14 @@ type desiredLiveCameraDTO struct {
 }
 
 type desiredLiveDvrRuntimeDTO struct {
-	DvrID        uint64 `json:"dvrId"`
-	IPAddress    string `json:"ipAddress"`
-	Port         uint32 `json:"port"`
-	Username     string `json:"username"`
-	Password     string `json:"password"`
-	Manufacturer string `json:"manufacturer"`
-	Model        string `json:"model"`
+	ConfigRevision string `json:"configRevision,omitempty"`
+	DvrID          uint64 `json:"dvrId"`
+	IPAddress      string `json:"ipAddress"`
+	Port           uint32 `json:"port"`
+	Username       string `json:"username"`
+	Password       string `json:"password"`
+	Manufacturer   string `json:"manufacturer"`
+	Model          string `json:"model"`
 }
 
 type desiredLiveDvrDTO struct {
@@ -203,14 +220,19 @@ func (h Handler) GetInternalV1EnginePreloadDvrsDesired(c *gin.Context) {
 }
 
 func toDesiredLiveDvrRuntimeDTO(item dvrentity.Dvr) desiredLiveDvrRuntimeDTO {
+	revision := ""
+	if !item.UpdatedAt.IsZero() {
+		revision = item.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	}
 	return desiredLiveDvrRuntimeDTO{
-		DvrID:        item.ID,
-		IPAddress:    item.IPAddress,
-		Port:         item.Port,
-		Username:     item.Username,
-		Password:     item.Password,
-		Manufacturer: dvrentity.NormalizeManufacturer(item.Manufacturer),
-		Model:        item.Model,
+		ConfigRevision: revision,
+		DvrID:          item.ID,
+		IPAddress:      item.IPAddress,
+		Port:           item.Port,
+		Username:       item.Username,
+		Password:       item.Password,
+		Manufacturer:   dvrentity.NormalizeManufacturer(item.Manufacturer),
+		Model:          item.Model,
 	}
 }
 
@@ -251,13 +273,17 @@ func (h Handler) PostInternalV1EngineReplaysComplete(c *gin.Context) {
 			return 0, nil, httpErr
 		}
 
-		err := h.ctx.Deps.VmsUC.CompleteReplay(r.Context(), serviceRequestContext(r), vmsopsuc.CompleteReplayInput{
-			ReplaySessionID: uint64(req.ReplaySessionID),
-			Status:          req.Status,
-			SourceFrameRate: req.SourceFrameRate,
+		accepted, err := h.ctx.Deps.VmsUC.CompleteReplay(r.Context(), serviceRequestContext(r), vmsopsuc.CompleteReplayInput{
+			ReplaySessionID:   uint64(req.ReplaySessionID),
+			CaptureGeneration: req.CaptureGeneration,
+			Status:            req.Status,
+			SourceFrameRate:   req.SourceFrameRate,
 		})
 		if err != nil {
 			return 0, nil, middleware.MapError(err)
+		}
+		if !accepted {
+			return http.StatusOK, gin.H{"accepted": false}, nil
 		}
 
 		return http.StatusNoContent, nil, nil

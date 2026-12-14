@@ -12,6 +12,7 @@ import (
 )
 
 type fakeSystemClient struct {
+	systempb.VmsDatabaseSystemServiceClient
 	getResp *systempb.GetSystemConfigValueResponse
 	setResp *systempb.SetSystemConfigValueResponse
 	err     error
@@ -131,4 +132,12 @@ func TestRepository_SetValue(t *testing.T) {
 	if got != "" {
 		t.Fatalf("got=%q", got)
 	}
+}
+
+func (f *fakeSystemClient) ReportDeviceConnectivity(context.Context, *systempb.ReportDeviceConnectivityRequest, ...grpc.CallOption) (*systempb.ReportDeviceConnectivityResponse, error) {
+	return &systempb.ReportDeviceConnectivityResponse{}, nil
+}
+
+func (f *fakeSystemClient) ReportDeviceVideoQuality(context.Context, *systempb.ReportDeviceConnectivityRequest, ...grpc.CallOption) (*systempb.ReportDeviceConnectivityResponse, error) {
+	return &systempb.ReportDeviceConnectivityResponse{}, nil
 }

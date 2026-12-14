@@ -110,7 +110,8 @@ func (h Handler) GetV1DatabaseServiceAccounts(c *gin.Context, params openapi.Get
 
 func (h Handler) PostV1DatabaseServiceAccounts(c *gin.Context) {
 	policy := middleware.IdempotencyPolicy{
-		OneTimeResponse: true,
+		OneTimeResponse:      true,
+		TransactionalReceipt: true,
 		AuthorizeReplay: func(r *http.Request, _ json.RawMessage) *middleware.HTTPError {
 			var req serviceAccountCreateRequestDTO
 			if httpErr := shared.DecodeJSON(r.Body, &req); httpErr != nil {
@@ -236,6 +237,7 @@ func (h Handler) DeleteV1DatabaseServiceAccountsId(c *gin.Context, id int64) {
 func (h Handler) PostV1DatabaseServiceAccountsIdRotateSecret(c *gin.Context, id int64) {
 	policy := shared.ReplayResource(id, h.ctx.Deps.IamUC.GetServiceAccount)
 	policy.OneTimeResponse = true
+	policy.TransactionalReceipt = true
 	h.ctx.ServeAuthJSON(c, "gateway.service_accounts.rotate_secret", "service_accounts.write",
 		middleware.IdempotentWithPolicy(h.ctx.Cfg, h.ctx.Deps.Idempotency, "gateway.service_accounts.rotate_secret", policy, func(r *http.Request) (int, any, *middleware.HTTPError) {
 			if httpErr := validateServiceAccountID(id); httpErr != nil {

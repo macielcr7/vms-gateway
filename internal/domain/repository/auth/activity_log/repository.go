@@ -33,8 +33,20 @@ type ActivityLog struct {
 }
 
 type ListFilter struct {
-	UserID uint64
-	Action string
+	UserID       uint64
+	Action       string
+	CreatedSince time.Time
+}
+
+// Cursor identifies the last record of a page by creation time and log ID.
+type Cursor struct {
+	CreatedAt time.Time
+	LogID     uint64
+}
+
+// PageRepository reads older activity logs without calculating a total.
+type PageRepository interface {
+	ListPage(ctx context.Context, rctx requestcontext.RequestContext, filter ListFilter, before *Cursor) ([]ActivityLog, *Cursor, error)
 }
 
 type Repository interface {

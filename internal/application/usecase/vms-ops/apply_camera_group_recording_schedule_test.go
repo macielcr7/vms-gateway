@@ -115,11 +115,13 @@ func (s *recordingScheduleBatchRepoSpy) DeleteRecordingSchedule(_ context.Contex
 }
 
 type cameraGroupBindingRepoSpy struct {
-	items []cameragroupentity.CameraGroup
-	err   error
+	items     []cameragroupentity.CameraGroup
+	err       error
+	listCalls int
 }
 
 func (s *cameraGroupBindingRepoSpy) ListCameraGroups(context.Context, requestcontext.RequestContext) ([]cameragroupentity.CameraGroup, error) {
+	s.listCalls++
 	return s.items, s.err
 }
 func (s *cameraGroupBindingRepoSpy) CreateCameraGroup(context.Context, requestcontext.RequestContext, cameragrouprepo.CreateParams) (cameragroupentity.CameraGroup, error) {

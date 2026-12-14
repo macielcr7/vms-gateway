@@ -199,6 +199,15 @@ const (
 	CondominiumUpdateRequestStatusInactive CondominiumUpdateRequestStatus = "inactive"
 )
 
+// Defines values for DeviceStorageState.
+const (
+	DeviceStorageStateDegraded    DeviceStorageState = "degraded"
+	DeviceStorageStateHealthy     DeviceStorageState = "healthy"
+	DeviceStorageStateMissing     DeviceStorageState = "missing"
+	DeviceStorageStateUnavailable DeviceStorageState = "unavailable"
+	DeviceStorageStateUnknown     DeviceStorageState = "unknown"
+)
+
 // Defines values for DvrManufacturer.
 const (
 	DvrManufacturerDahua     DvrManufacturer = "dahua"
@@ -369,6 +378,21 @@ const (
 	N4x4 LiveWallLayoutGridPreset = "4x4"
 )
 
+// Defines values for PeriodRecordingRequestMediaState.
+const (
+	PeriodRecordingRequestMediaStateAvailable        PeriodRecordingRequestMediaState = "available"
+	PeriodRecordingRequestMediaStateBlocked          PeriodRecordingRequestMediaState = "blocked"
+	PeriodRecordingRequestMediaStateCaptureFailed    PeriodRecordingRequestMediaState = "capture_failed"
+	PeriodRecordingRequestMediaStateConversionFailed PeriodRecordingRequestMediaState = "conversion_failed"
+	PeriodRecordingRequestMediaStateConverting       PeriodRecordingRequestMediaState = "converting"
+	PeriodRecordingRequestMediaStateDownloading      PeriodRecordingRequestMediaState = "downloading"
+	PeriodRecordingRequestMediaStateNotStarted       PeriodRecordingRequestMediaState = "not_started"
+	PeriodRecordingRequestMediaStatePending          PeriodRecordingRequestMediaState = "pending"
+	PeriodRecordingRequestMediaStateRemoved          PeriodRecordingRequestMediaState = "removed"
+	PeriodRecordingRequestMediaStateReview           PeriodRecordingRequestMediaState = "review"
+	PeriodRecordingRequestMediaStateUnknown          PeriodRecordingRequestMediaState = "unknown"
+)
+
 // Defines values for PeriodRecordingRequestStatus.
 const (
 	PeriodRecordingRequestStatusCanceled   PeriodRecordingRequestStatus = "canceled"
@@ -423,6 +447,16 @@ const (
 	RecordingStatusProcessing RecordingStatus = "processing"
 )
 
+// Defines values for RecordingCoverageObservationState.
+const (
+	RecordingCoverageObservationStateCovered   RecordingCoverageObservationState = "covered"
+	RecordingCoverageObservationStateGap       RecordingCoverageObservationState = "gap"
+	RecordingCoverageObservationStatePending   RecordingCoverageObservationState = "pending"
+	RecordingCoverageObservationStateRecovered RecordingCoverageObservationState = "recovered"
+	RecordingCoverageObservationStateReview    RecordingCoverageObservationState = "review"
+	RecordingCoverageObservationStateUnknown   RecordingCoverageObservationState = "unknown"
+)
+
 // Defines values for RecordingProfileStatus.
 const (
 	RecordingProfileStatusActive   RecordingProfileStatus = "active"
@@ -441,10 +475,52 @@ const (
 	RecordingProfileUpsertRequestStatusInactive RecordingProfileUpsertRequestStatus = "inactive"
 )
 
+// Defines values for RecordingRecoveryEffectiveMode.
+const (
+	RecordingRecoveryEffectiveModeDisabled RecordingRecoveryEffectiveMode = "disabled"
+	RecordingRecoveryEffectiveModeEnabled  RecordingRecoveryEffectiveMode = "enabled"
+)
+
+// Defines values for RecordingRecoveryEffectiveSource.
+const (
+	RecordingRecoveryEffectiveSourceCamera      RecordingRecoveryEffectiveSource = "camera"
+	RecordingRecoveryEffectiveSourceCondominium RecordingRecoveryEffectiveSource = "condominium"
+	RecordingRecoveryEffectiveSourceDvr         RecordingRecoveryEffectiveSource = "dvr"
+	RecordingRecoveryEffectiveSourceScheduler   RecordingRecoveryEffectiveSource = "scheduler"
+)
+
+// Defines values for RecordingRecoveryMode.
+const (
+	RecordingRecoveryModeDisabled RecordingRecoveryMode = "disabled"
+	RecordingRecoveryModeEnabled  RecordingRecoveryMode = "enabled"
+	RecordingRecoveryModeInherit  RecordingRecoveryMode = "inherit"
+)
+
+// Defines values for RecordingRecoveryResponseScope.
+const (
+	RecordingRecoveryResponseScopeCamera      RecordingRecoveryResponseScope = "camera"
+	RecordingRecoveryResponseScopeCondominium RecordingRecoveryResponseScope = "condominium"
+	RecordingRecoveryResponseScopeDvr         RecordingRecoveryResponseScope = "dvr"
+	RecordingRecoveryResponseScopeGlobal      RecordingRecoveryResponseScope = "global"
+)
+
+// Defines values for RecordingRecoveryUpdateRequestScope.
+const (
+	RecordingRecoveryUpdateRequestScopeCamera      RecordingRecoveryUpdateRequestScope = "camera"
+	RecordingRecoveryUpdateRequestScopeCondominium RecordingRecoveryUpdateRequestScope = "condominium"
+	RecordingRecoveryUpdateRequestScopeDvr         RecordingRecoveryUpdateRequestScope = "dvr"
+)
+
 // Defines values for RecordingScheduleStatus.
 const (
 	RecordingScheduleStatusActive   RecordingScheduleStatus = "active"
 	RecordingScheduleStatusInactive RecordingScheduleStatus = "inactive"
+)
+
+// Defines values for RecordingScheduleRunOutcome.
+const (
+	Skipped RecordingScheduleRunOutcome = "skipped"
+	Started RecordingScheduleRunOutcome = "started"
 )
 
 // Defines values for RecordingScheduleUpsertRequestStatus.
@@ -502,6 +578,12 @@ const (
 	ServiceAccountStatusInactive ServiceAccountStatus = "inactive"
 )
 
+// Defines values for StartStreamsRequestStreamType.
+const (
+	StartStreamsRequestStreamTypeMain StartStreamsRequestStreamType = "main"
+	StartStreamsRequestStreamTypeSub  StartStreamsRequestStreamType = "sub"
+)
+
 // Defines values for StopStreamSessionResultProducerAction.
 const (
 	KeptAlive   StopStreamSessionResultProducerAction = "kept_alive"
@@ -510,8 +592,20 @@ const (
 	Stopped     StopStreamSessionResultProducerAction = "stopped"
 )
 
+// Defines values for StorageIncidentUpdateAction.
+const (
+	Claim    StorageIncidentUpdateAction = "claim"
+	Close    StorageIncidentUpdateAction = "close"
+	Comment  StorageIncidentUpdateAction = "comment"
+	Deadline StorageIncidentUpdateAction = "deadline"
+	Mute     StorageIncidentUpdateAction = "mute"
+	Reopen   StorageIncidentUpdateAction = "reopen"
+	Unmute   StorageIncidentUpdateAction = "unmute"
+)
+
 // Defines values for SwitchStreamSessionRequestReason.
 const (
+	SwitchStreamSessionRequestReasonAutoGrid            SwitchStreamSessionRequestReason = "auto_grid"
 	SwitchStreamSessionRequestReasonAutoLowFps          SwitchStreamSessionRequestReason = "auto_low_fps"
 	SwitchStreamSessionRequestReasonAutoPlayerError     SwitchStreamSessionRequestReason = "auto_player_error"
 	SwitchStreamSessionRequestReasonAutoQueueDrops      SwitchStreamSessionRequestReason = "auto_queue_drops"
@@ -535,8 +629,8 @@ const (
 
 // Defines values for SwitchStreamSessionResultRequestedStreamType.
 const (
-	Main SwitchStreamSessionResultRequestedStreamType = "main"
-	Sub  SwitchStreamSessionResultRequestedStreamType = "sub"
+	SwitchStreamSessionResultRequestedStreamTypeMain SwitchStreamSessionResultRequestedStreamType = "main"
+	SwitchStreamSessionResultRequestedStreamTypeSub  SwitchStreamSessionResultRequestedStreamType = "sub"
 )
 
 // Defines values for SystemAlertInventoryState.
@@ -641,6 +735,12 @@ const (
 	SystemSsoExternalIdentityUserStatusInactive SystemSsoExternalIdentityUserStatus = "inactive"
 )
 
+// Defines values for SystemSsoIdentityProviderSource.
+const (
+	SystemSsoIdentityProviderSourceDatabase    SystemSsoIdentityProviderSource = "database"
+	SystemSsoIdentityProviderSourceEnvironment SystemSsoIdentityProviderSource = "environment"
+)
+
 // Defines values for SystemSsoIdentityProviderStatus.
 const (
 	SystemSsoIdentityProviderStatusActive   SystemSsoIdentityProviderStatus = "active"
@@ -649,8 +749,8 @@ const (
 
 // Defines values for SystemWebhookDeliveryScope.
 const (
-	Environment SystemWebhookDeliveryScope = "environment"
-	Managed     SystemWebhookDeliveryScope = "managed"
+	SystemWebhookDeliveryScopeEnvironment SystemWebhookDeliveryScope = "environment"
+	SystemWebhookDeliveryScopeManaged     SystemWebhookDeliveryScope = "managed"
 )
 
 // Defines values for SystemWebhookDeliveryStatus.
@@ -687,6 +787,25 @@ const (
 const (
 	UserUpdateRequestStatusActive   UserUpdateRequestStatus = "active"
 	UserUpdateRequestStatusInactive UserUpdateRequestStatus = "inactive"
+)
+
+// Defines values for VideoQualityMode.
+const (
+	VideoQualityModeMjpeg VideoQualityMode = "mjpeg"
+	VideoQualityModeTcp   VideoQualityMode = "tcp"
+)
+
+// Defines values for VideoQualityProfile.
+const (
+	Main VideoQualityProfile = "main"
+	Sub  VideoQualityProfile = "sub"
+)
+
+// Defines values for VideoQualityState.
+const (
+	Frozen  VideoQualityState = "frozen"
+	NoVideo VideoQualityState = "no_video"
+	Ok      VideoQualityState = "ok"
 )
 
 // Defines values for OrderParam.
@@ -873,6 +992,14 @@ const (
 	GetV1VmsPeriodRecordingRequestsParamsStatusScheduled  GetV1VmsPeriodRecordingRequestsParamsStatus = "scheduled"
 )
 
+// Defines values for GetV1VmsRecordingRecoveryParamsScope.
+const (
+	GetV1VmsRecordingRecoveryParamsScopeCamera      GetV1VmsRecordingRecoveryParamsScope = "camera"
+	GetV1VmsRecordingRecoveryParamsScopeCondominium GetV1VmsRecordingRecoveryParamsScope = "condominium"
+	GetV1VmsRecordingRecoveryParamsScopeDvr         GetV1VmsRecordingRecoveryParamsScope = "dvr"
+	GetV1VmsRecordingRecoveryParamsScopeGlobal      GetV1VmsRecordingRecoveryParamsScope = "global"
+)
+
 // Defines values for GetV1VmsRecordingSchedulesParamsSort.
 const (
 	GetV1VmsRecordingSchedulesParamsSortEndTime      GetV1VmsRecordingSchedulesParamsSort = "end_time"
@@ -928,18 +1055,18 @@ const (
 
 // Defines values for GetV1VmsReplaysParamsStatus.
 const (
-	GetV1VmsReplaysParamsStatusCompleted   GetV1VmsReplaysParamsStatus = "completed"
-	GetV1VmsReplaysParamsStatusDownloading GetV1VmsReplaysParamsStatus = "downloading"
-	GetV1VmsReplaysParamsStatusFailed      GetV1VmsReplaysParamsStatus = "failed"
-	GetV1VmsReplaysParamsStatusPending     GetV1VmsReplaysParamsStatus = "pending"
+	Completed   GetV1VmsReplaysParamsStatus = "completed"
+	Downloading GetV1VmsReplaysParamsStatus = "downloading"
+	Failed      GetV1VmsReplaysParamsStatus = "failed"
+	Pending     GetV1VmsReplaysParamsStatus = "pending"
 )
 
 // Defines values for GetV1VmsStreamsSessionIdPlayerParamsMode.
 const (
-	Mjpeg  GetV1VmsStreamsSessionIdPlayerParamsMode = "mjpeg"
-	Mse    GetV1VmsStreamsSessionIdPlayerParamsMode = "mse"
-	Rtc    GetV1VmsStreamsSessionIdPlayerParamsMode = "rtc"
-	Webrtc GetV1VmsStreamsSessionIdPlayerParamsMode = "webrtc"
+	GetV1VmsStreamsSessionIdPlayerParamsModeMjpeg  GetV1VmsStreamsSessionIdPlayerParamsMode = "mjpeg"
+	GetV1VmsStreamsSessionIdPlayerParamsModeMse    GetV1VmsStreamsSessionIdPlayerParamsMode = "mse"
+	GetV1VmsStreamsSessionIdPlayerParamsModeRtc    GetV1VmsStreamsSessionIdPlayerParamsMode = "rtc"
+	GetV1VmsStreamsSessionIdPlayerParamsModeWebrtc GetV1VmsStreamsSessionIdPlayerParamsMode = "webrtc"
 )
 
 // AbortSystemEngineRoutingDrainEvacuationRequest defines model for AbortSystemEngineRoutingDrainEvacuationRequest.
@@ -1045,23 +1172,26 @@ type BatchStopStreamSessionResponse struct {
 
 // BulkOperationJob defines model for BulkOperationJob.
 type BulkOperationJob struct {
-	CompletedAt        *time.Time              `json:"completed_at,omitempty"`
-	CreatedAt          time.Time               `json:"created_at"`
-	CreatedByUserId    int64                   `json:"created_by_user_id"`
-	FailedItems        int                     `json:"failed_items"`
-	Id                 int64                   `json:"id"`
-	Items              *[]BulkOperationJobItem `json:"items,omitempty"`
-	OperationKind      string                  `json:"operation_kind"`
-	ProcessedItems     int                     `json:"processed_items"`
-	RequestPayloadJson *string                 `json:"request_payload_json,omitempty"`
-	ScopeId            int64                   `json:"scope_id"`
-	ScopeKind          string                  `json:"scope_kind"`
-	StartedAt          *time.Time              `json:"started_at,omitempty"`
-	Status             BulkOperationJobStatus  `json:"status"`
-	StatusMessage      *string                 `json:"status_message,omitempty"`
-	SucceededItems     int                     `json:"succeeded_items"`
-	TotalItems         int                     `json:"total_items"`
-	UpdatedAt          time.Time               `json:"updated_at"`
+	CompletedAt     *time.Time              `json:"completed_at,omitempty"`
+	CreatedAt       time.Time               `json:"created_at"`
+	CreatedByUserId int64                   `json:"created_by_user_id"`
+	FailedItems     int                     `json:"failed_items"`
+	Id              int64                   `json:"id"`
+	Items           *[]BulkOperationJobItem `json:"items,omitempty"`
+
+	// ItemsPaginated Item results exceed the inline budget and are available through the items endpoint.
+	ItemsPaginated     *bool                  `json:"items_paginated,omitempty"`
+	OperationKind      string                 `json:"operation_kind"`
+	ProcessedItems     int                    `json:"processed_items"`
+	RequestPayloadJson *string                `json:"request_payload_json,omitempty"`
+	ScopeId            int64                  `json:"scope_id"`
+	ScopeKind          string                 `json:"scope_kind"`
+	StartedAt          *time.Time             `json:"started_at,omitempty"`
+	Status             BulkOperationJobStatus `json:"status"`
+	StatusMessage      *string                `json:"status_message,omitempty"`
+	SucceededItems     int                    `json:"succeeded_items"`
+	TotalItems         int                    `json:"total_items"`
+	UpdatedAt          time.Time              `json:"updated_at"`
 }
 
 // BulkOperationJobItem defines model for BulkOperationJobItem.
@@ -1075,6 +1205,14 @@ type BulkOperationJobItem struct {
 	ResultMessage *string                    `json:"result_message,omitempty"`
 	Status        BulkOperationJobItemStatus `json:"status"`
 	UpdatedAt     time.Time                  `json:"updated_at"`
+}
+
+// BulkOperationJobItemPage defines model for BulkOperationJobItemPage.
+type BulkOperationJobItemPage struct {
+	Items []BulkOperationJobItem `json:"items"`
+
+	// NextAfterItemId Cursor for the next page. An omitted cursor marks the final page.
+	NextAfterItemId *int64 `json:"next_after_item_id,omitempty"`
 }
 
 // BulkOperationJobItemStatus defines model for BulkOperationJobItemStatus.
@@ -1442,6 +1580,41 @@ type CondominiumUpdateRequestStatus string
 type DeleteResponse struct {
 	Deleted bool `json:"deleted"`
 }
+
+// DeviceAvailability Connectivity alert events in the selected period. Resolution time measures alert lifetime including time before the period. It does not measure physical downtime.
+type DeviceAvailability struct {
+	DroppedPackets             *int64     `json:"dropped_packets,omitempty"`
+	FrozenCount                *int64     `json:"frozen_count,omitempty"`
+	IncidentCount              int64      `json:"incident_count"`
+	LastFailureAt              *time.Time `json:"last_failure_at,omitempty"`
+	LastResolutionAt           *time.Time `json:"last_resolution_at,omitempty"`
+	MeanResolutionSeconds      *float64   `json:"mean_resolution_seconds,omitempty"`
+	NoVideoCount               *int64     `json:"no_video_count,omitempty"`
+	QualityPartial             *bool      `json:"quality_partial,omitempty"`
+	RepeatCount                int64      `json:"repeat_count"`
+	ResolvedCount              int64      `json:"resolved_count"`
+	SampleCount                *int64     `json:"sample_count,omitempty"`
+	SampledAvailabilityPercent *float64   `json:"sampled_availability_percent,omitempty"`
+	ValidSampleCount           *int64     `json:"valid_sample_count,omitempty"`
+}
+
+// DeviceStorage Latest DVR storage summary. Present only on DVR snapshots; per-channel recording details are not exposed.
+type DeviceStorage struct {
+	DiskCount int64 `json:"disk_count"`
+
+	// FailedDisks Cannot be greater than disk_count.
+	FailedDisks              int64      `json:"failed_disks"`
+	LastConclusiveObservedAt *time.Time `json:"last_conclusive_observed_at,omitempty"`
+	LastConclusiveState      *string    `json:"last_conclusive_state,omitempty"`
+	ObservedAt               time.Time  `json:"observed_at"`
+
+	// RecoveryBlocked Storage veto on automatic recovery. Unknown samples do not release an existing veto.
+	RecoveryBlocked *bool              `json:"recovery_blocked,omitempty"`
+	State           DeviceStorageState `json:"state"`
+}
+
+// DeviceStorageState defines model for DeviceStorage.State.
+type DeviceStorageState string
 
 // DownloadTimeItem defines model for DownloadTimeItem.
 type DownloadTimeItem struct {
@@ -2006,17 +2179,23 @@ type PaginationMeta struct {
 
 // PeriodRecordingRequest defines model for PeriodRecordingRequest.
 type PeriodRecordingRequest struct {
-	CameraId        int64                        `json:"camera_id"`
-	DvrId           int64                        `json:"dvr_id"`
-	EndTime         time.Time                    `json:"end_time"`
-	Id              int64                        `json:"id"`
-	ReleaseAt       time.Time                    `json:"release_at"`
-	ReplaySessionId *int64                       `json:"replay_session_id,omitempty"`
-	StartTime       time.Time                    `json:"start_time"`
-	Status          PeriodRecordingRequestStatus `json:"status"`
-	StatusMessage   *string                      `json:"status_message,omitempty"`
-	UserId          int64                        `json:"user_id"`
+	CameraId int64     `json:"camera_id"`
+	DvrId    int64     `json:"dvr_id"`
+	EndTime  time.Time `json:"end_time"`
+	Id       int64     `json:"id"`
+
+	// MediaState Current outcome from the linked replay catalog. Request completion alone never guarantees a playable file. Treat missing values as unknown.
+	MediaState      *PeriodRecordingRequestMediaState `json:"media_state,omitempty"`
+	ReleaseAt       time.Time                         `json:"release_at"`
+	ReplaySessionId *int64                            `json:"replay_session_id,omitempty"`
+	StartTime       time.Time                         `json:"start_time"`
+	Status          PeriodRecordingRequestStatus      `json:"status"`
+	StatusMessage   *string                           `json:"status_message,omitempty"`
+	UserId          int64                             `json:"user_id"`
 }
+
+// PeriodRecordingRequestMediaState Current outcome from the linked replay catalog. Request completion alone never guarantees a playable file. Treat missing values as unknown.
+type PeriodRecordingRequestMediaState string
 
 // PeriodRecordingRequestStatus defines model for PeriodRecordingRequest.Status.
 type PeriodRecordingRequestStatus string
@@ -2084,21 +2263,27 @@ type PermissionUpdateRequestStatus string
 
 // Recording defines model for Recording.
 type Recording struct {
-	CameraId               int64                     `json:"camera_id"`
-	ConversionStatus       RecordingConversionStatus `json:"conversion_status"`
-	DurationSeconds        int                       `json:"duration_seconds"`
-	DvrId                  int64                     `json:"dvr_id"`
-	EndTime                time.Time                 `json:"end_time"`
-	FilePath               *string                   `json:"file_path,omitempty"`
-	Id                     int64                     `json:"id"`
-	Mp4FilePath            *string                   `json:"mp4_file_path,omitempty"`
-	RecordingType          RecordingRecordingType    `json:"recording_type"`
-	ReplacementRecordingId *int64                    `json:"replacement_recording_id,omitempty"`
-	RootRecordingId        *int64                    `json:"root_recording_id,omitempty"`
-	StartTime              time.Time                 `json:"start_time"`
-	Status                 RecordingStatus           `json:"status"`
-	StatusMessage          *string                   `json:"status_message,omitempty"`
-	UserId                 int64                     `json:"user_id"`
+	CameraId int64 `json:"camera_id"`
+
+	// CapturedDurationMs Elapsed recording interval measured by the Engine. Independent of the requested duration.
+	CapturedDurationMs *int64                    `json:"captured_duration_ms,omitempty"`
+	ConversionStatus   RecordingConversionStatus `json:"conversion_status"`
+	DurationSeconds    int                       `json:"duration_seconds"`
+	DvrId              int64                     `json:"dvr_id"`
+	EndTime            time.Time                 `json:"end_time"`
+	FilePath           *string                   `json:"file_path,omitempty"`
+	Id                 int64                     `json:"id"`
+
+	// Mp4DurationSeconds Measured MP4 duration in seconds, omitted when unavailable. Independent of scheduled and captured duration.
+	Mp4DurationSeconds     *float32               `json:"mp4_duration_seconds,omitempty"`
+	Mp4FilePath            *string                `json:"mp4_file_path,omitempty"`
+	RecordingType          RecordingRecordingType `json:"recording_type"`
+	ReplacementRecordingId *int64                 `json:"replacement_recording_id,omitempty"`
+	RootRecordingId        *int64                 `json:"root_recording_id,omitempty"`
+	StartTime              time.Time              `json:"start_time"`
+	Status                 RecordingStatus        `json:"status"`
+	StatusMessage          *string                `json:"status_message,omitempty"`
+	UserId                 int64                  `json:"user_id"`
 }
 
 // RecordingConversionStatus defines model for Recording.ConversionStatus.
@@ -2109,6 +2294,45 @@ type RecordingRecordingType string
 
 // RecordingStatus defines model for Recording.Status.
 type RecordingStatus string
+
+// RecordingCoverageGap defines model for RecordingCoverageGap.
+type RecordingCoverageGap struct {
+	End   time.Time `json:"end"`
+	Start time.Time `json:"start"`
+}
+
+// RecordingCoverageObservation defines model for RecordingCoverageObservation.
+type RecordingCoverageObservation struct {
+	CameraId          int64                  `json:"camera_id"`
+	CameraName        string                 `json:"camera_name"`
+	CondominiumId     int64                  `json:"condominium_id"`
+	CondominiumName   string                 `json:"condominium_name"`
+	DvrId             int64                  `json:"dvr_id"`
+	DvrName           string                 `json:"dvr_name"`
+	Gaps              []RecordingCoverageGap `json:"gaps"`
+	ObservedAt        *time.Time             `json:"observed_at,omitempty"`
+	RecoveryCheckedAt *time.Time             `json:"recovery_checked_at,omitempty"`
+
+	// RecoveryNextAt Earliest next eligibility check.
+	RecoveryNextAt *time.Time                        `json:"recovery_next_at,omitempty"`
+	RecoveryReason *string                           `json:"recovery_reason,omitempty"`
+	ScheduleId     int64                             `json:"schedule_id"`
+	ScheduledEnd   time.Time                         `json:"scheduled_end"`
+	ScheduledStart time.Time                         `json:"scheduled_start"`
+	State          RecordingCoverageObservationState `json:"state"`
+}
+
+// RecordingCoverageObservationState defines model for RecordingCoverageObservation.State.
+type RecordingCoverageObservationState string
+
+// RecordingCoverageResponse defines model for RecordingCoverageResponse.
+type RecordingCoverageResponse struct {
+	Items []RecordingCoverageObservation `json:"items"`
+
+	// NextPageToken Opaque unpadded base64url token for the next page, omitted when there are no more items.
+	NextPageToken *string `json:"next_page_token,omitempty"`
+	Truncated     bool    `json:"truncated"`
+}
 
 // RecordingListResponse defines model for RecordingListResponse.
 type RecordingListResponse struct {
@@ -2186,6 +2410,69 @@ type RecordingProfileUpsertRequest struct {
 // RecordingProfileUpsertRequestStatus defines model for RecordingProfileUpsertRequest.Status.
 type RecordingProfileUpsertRequestStatus string
 
+// RecordingRecoveryEffectiveMode defines model for RecordingRecoveryEffectiveMode.
+type RecordingRecoveryEffectiveMode string
+
+// RecordingRecoveryEffectiveSource defines model for RecordingRecoveryEffectiveSource.
+type RecordingRecoveryEffectiveSource string
+
+// RecordingRecoveryMode defines model for RecordingRecoveryMode.
+type RecordingRecoveryMode string
+
+// RecordingRecoveryResponse defines model for RecordingRecoveryResponse.
+type RecordingRecoveryResponse struct {
+	Allowed                  bool                             `json:"allowed"`
+	Attempts24h              int64                            `json:"attempts_24h"`
+	Available                int64                            `json:"available"`
+	AvgSeconds24h            int64                            `json:"avg_seconds_24h"`
+	CapacityVisible          bool                             `json:"capacity_visible"`
+	CondominiumId            int64                            `json:"condominium_id"`
+	ConversionEnabled        bool                             `json:"conversion_enabled"`
+	DvrBusy                  *bool                            `json:"dvr_busy,omitempty"`
+	DvrId                    int64                            `json:"dvr_id"`
+	EffectiveMaxSeconds      int64                            `json:"effective_max_seconds"`
+	EffectiveMode            RecordingRecoveryEffectiveMode   `json:"effective_mode"`
+	EffectiveSource          RecordingRecoveryEffectiveSource `json:"effective_source"`
+	Failed24h                int64                            `json:"failed_24h"`
+	LastConclusiveObservedAt *time.Time                       `json:"last_conclusive_observed_at,omitempty"`
+	LastConclusiveState      *string                          `json:"last_conclusive_state,omitempty"`
+	MaxSeconds               int64                            `json:"max_seconds"`
+	Mode                     RecordingRecoveryMode            `json:"mode"`
+	Queued                   int64                            `json:"queued"`
+	Recovered24h             int64                            `json:"recovered_24h"`
+
+	// RecoveryBlocked Storage veto on automatic recovery. Unknown samples do not release an existing veto.
+	RecoveryBlocked     *bool                          `json:"recovery_blocked,omitempty"`
+	Restricted          bool                           `json:"restricted"`
+	Revision            int64                          `json:"revision"`
+	Running             int64                          `json:"running"`
+	RuntimeKnown        bool                           `json:"runtime_known"`
+	SchedulerLimit      int64                          `json:"scheduler_limit"`
+	SchedulerMaxSeconds int64                          `json:"scheduler_max_seconds"`
+	Scope               RecordingRecoveryResponseScope `json:"scope"`
+	StorageObservedAt   *time.Time                     `json:"storage_observed_at,omitempty"`
+	StorageState        *string                        `json:"storage_state,omitempty"`
+	TargetId            int64                          `json:"target_id"`
+	TargetName          string                         `json:"target_name"`
+}
+
+// RecordingRecoveryResponseScope defines model for RecordingRecoveryResponse.Scope.
+type RecordingRecoveryResponseScope string
+
+// RecordingRecoveryUpdateRequest defines model for RecordingRecoveryUpdateRequest.
+type RecordingRecoveryUpdateRequest struct {
+	CondominiumId int64                               `json:"condominium_id"`
+	DvrId         int64                               `json:"dvr_id"`
+	MaxSeconds    int64                               `json:"max_seconds"`
+	Mode          RecordingRecoveryMode               `json:"mode"`
+	Revision      int64                               `json:"revision"`
+	Scope         RecordingRecoveryUpdateRequestScope `json:"scope"`
+	TargetId      int64                               `json:"target_id"`
+}
+
+// RecordingRecoveryUpdateRequestScope defines model for RecordingRecoveryUpdateRequest.Scope.
+type RecordingRecoveryUpdateRequestScope string
+
 // RecordingResponse defines model for RecordingResponse.
 type RecordingResponse struct {
 	Data Recording `json:"data"`
@@ -2193,17 +2480,23 @@ type RecordingResponse struct {
 
 // RecordingSchedule defines model for RecordingSchedule.
 type RecordingSchedule struct {
-	CameraId      int64                   `json:"camera_id"`
-	CreatedAt     time.Time               `json:"created_at"`
-	DaysOfWeek    []int                   `json:"days_of_week"`
-	DvrId         int64                   `json:"dvr_id"`
-	Enabled       bool                    `json:"enabled"`
-	EndTime       string                  `json:"end_time"`
-	Id            int64                   `json:"id"`
-	LastRunTime   *time.Time              `json:"last_run_time,omitempty"`
-	NextRunTime   *time.Time              `json:"next_run_time,omitempty"`
-	ProfileId     *int64                  `json:"profile_id,omitempty"`
-	RetentionDays *int                    `json:"retention_days,omitempty"`
+	CameraId      int64      `json:"camera_id"`
+	CreatedAt     time.Time  `json:"created_at"`
+	DaysOfWeek    []int      `json:"days_of_week"`
+	DvrId         int64      `json:"dvr_id"`
+	Enabled       bool       `json:"enabled"`
+	EndTime       string     `json:"end_time"`
+	Id            int64      `json:"id"`
+	LastRunTime   *time.Time `json:"last_run_time,omitempty"`
+	NextRunTime   *time.Time `json:"next_run_time,omitempty"`
+	ProfileId     *int64     `json:"profile_id,omitempty"`
+	RetentionDays *int       `json:"retention_days,omitempty"`
+
+	// Runs Occurrences in the requested interval, newest first. Omitted when no interval was requested.
+	Runs *[]RecordingScheduleRun `json:"runs,omitempty"`
+
+	// RunsTruncated Whether earlier occurrences in this interval were omitted for this schedule.
+	RunsTruncated *bool                   `json:"runs_truncated,omitempty"`
 	ScheduleName  string                  `json:"schedule_name"`
 	StartTime     string                  `json:"start_time"`
 	Status        RecordingScheduleStatus `json:"status"`
@@ -2224,6 +2517,22 @@ type RecordingScheduleListResponse struct {
 type RecordingScheduleResponse struct {
 	Data RecordingSchedule `json:"data"`
 }
+
+// RecordingScheduleRun defines model for RecordingScheduleRun.
+type RecordingScheduleRun struct {
+	// Outcome Absent while no outcome has been recorded.
+	Outcome *RecordingScheduleRunOutcome `json:"outcome,omitempty"`
+
+	// OutcomeReason Known scheduler reason code, when available.
+	OutcomeReason *string `json:"outcome_reason,omitempty"`
+
+	// RecordingId Only returned when the recording matches this camera and schedule and the caller can read recordings.
+	RecordingId    *int64    `json:"recording_id,omitempty"`
+	ScheduledStart time.Time `json:"scheduled_start"`
+}
+
+// RecordingScheduleRunOutcome Absent while no outcome has been recorded.
+type RecordingScheduleRunOutcome string
 
 // RecordingScheduleUpsertRequest defines model for RecordingScheduleUpsertRequest.
 type RecordingScheduleUpsertRequest struct {
@@ -2319,10 +2628,13 @@ type ReplaySession struct {
 	EndTime          time.Time                     `json:"end_time"`
 	FilePath         *string                       `json:"file_path,omitempty"`
 	Id               int64                         `json:"id"`
-	Mp4FilePath      *string                       `json:"mp4_file_path,omitempty"`
-	StartTime        time.Time                     `json:"start_time"`
-	Status           ReplaySessionStatus           `json:"status"`
-	UserId           int64                         `json:"user_id"`
+
+	// Mp4DurationSeconds Measured MP4 duration in seconds, omitted when unavailable. Independent of the requested replay interval.
+	Mp4DurationSeconds *float32            `json:"mp4_duration_seconds,omitempty"`
+	Mp4FilePath        *string             `json:"mp4_file_path,omitempty"`
+	StartTime          time.Time           `json:"start_time"`
+	Status             ReplaySessionStatus `json:"status"`
+	UserId             int64               `json:"user_id"`
 }
 
 // ReplaySessionConversionStatus defines model for ReplaySession.ConversionStatus.
@@ -2480,7 +2792,13 @@ type StartRecordingsRequest struct {
 // StartStreamsRequest Duplicate camera IDs are processed once. The limit counts all submitted items.
 type StartStreamsRequest struct {
 	CameraIds []int64 `json:"camera_ids"`
+
+	// StreamType Preferred profile for new live sessions in this batch. Defaults to the camera setting. Existing viewers and continuous streams keep their current profile. Check effective_stream_type on each result.
+	StreamType *StartStreamsRequestStreamType `json:"stream_type,omitempty"`
 }
+
+// StartStreamsRequestStreamType Preferred profile for new live sessions in this batch. Defaults to the camera setting. Existing viewers and continuous streams keep their current profile. Check effective_stream_type on each result.
+type StartStreamsRequestStreamType string
 
 // StartSystemEngineRoutingDrainEvacuationRequest defines model for StartSystemEngineRoutingDrainEvacuationRequest.
 type StartSystemEngineRoutingDrainEvacuationRequest struct {
@@ -2513,6 +2831,72 @@ type StopStreamSessionResult struct {
 
 // StopStreamSessionResultProducerAction defines model for StopStreamSessionResult.ProducerAction.
 type StopStreamSessionResultProducerAction string
+
+// StorageIncident defines model for StorageIncident.
+type StorageIncident struct {
+	ClosedAt        *time.Time              `json:"closed_at,omitempty"`
+	CondominiumId   int64                   `json:"condominium_id"`
+	CondominiumName string                  `json:"condominium_name"`
+	DueAt           *time.Time              `json:"due_at,omitempty"`
+	DvrId           int64                   `json:"dvr_id"`
+	DvrName         string                  `json:"dvr_name"`
+	Events          []StorageIncidentEvent  `json:"events"`
+	Id              int64                   `json:"id"`
+	Members         []StorageIncidentMember `json:"members"`
+	MutedUntil      *time.Time              `json:"muted_until,omitempty"`
+	OpenedAt        time.Time               `json:"opened_at"`
+	OwnerId         int64                   `json:"owner_id"`
+	OwnerName       string                  `json:"owner_name"`
+	RecoveredAt     *time.Time              `json:"recovered_at,omitempty"`
+	Revision        int64                   `json:"revision"`
+}
+
+// StorageIncidentEvent defines model for StorageIncidentEvent.
+type StorageIncidentEvent struct {
+	Action    string    `json:"action"`
+	ActorId   int64     `json:"actor_id"`
+	Comment   string    `json:"comment"`
+	CreatedAt time.Time `json:"created_at"`
+	Id        int64     `json:"id"`
+
+	// Notification Local incident notice eligible for delivery.
+	Notification bool `json:"notification"`
+}
+
+// StorageIncidentList defines model for StorageIncidentList.
+type StorageIncidentList struct {
+	HasMore bool              `json:"has_more"`
+	Items   []StorageIncident `json:"items"`
+}
+
+// StorageIncidentMember defines model for StorageIncidentMember.
+type StorageIncidentMember struct {
+	AlertId int64 `json:"alert_id"`
+
+	// CameraId Zero for the recorder disk.
+	CameraId   int64      `json:"camera_id"`
+	CameraName string     `json:"camera_name"`
+	Channel    int        `json:"channel"`
+	EndedAt    *time.Time `json:"ended_at,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+}
+
+// StorageIncidentResult defines model for StorageIncidentResult.
+type StorageIncidentResult struct {
+	Item StorageIncident `json:"item"`
+}
+
+// StorageIncidentUpdate defines model for StorageIncidentUpdate.
+type StorageIncidentUpdate struct {
+	Action     StorageIncidentUpdateAction `json:"action"`
+	Comment    *string                     `json:"comment,omitempty"`
+	DueAt      *time.Time                  `json:"due_at,omitempty"`
+	MutedUntil *time.Time                  `json:"muted_until,omitempty"`
+	Revision   int64                       `json:"revision"`
+}
+
+// StorageIncidentUpdateAction defines model for StorageIncidentUpdate.Action.
+type StorageIncidentUpdateAction string
 
 // SwitchStreamSessionRequest defines model for SwitchStreamSessionRequest.
 type SwitchStreamSessionRequest struct {
@@ -2634,7 +3018,9 @@ type SystemDeviceHealthEvent struct {
 
 // SystemDeviceHealthEventListResponse defines model for SystemDeviceHealthEventListResponse.
 type SystemDeviceHealthEventListResponse struct {
-	Items []SystemDeviceHealthEvent `json:"items"`
+	// Availability Connectivity alert events in the selected period. Resolution time measures alert lifetime including time before the period. It does not measure physical downtime.
+	Availability *DeviceAvailability       `json:"availability,omitempty"`
+	Items        []SystemDeviceHealthEvent `json:"items"`
 }
 
 // SystemDeviceHealthEventType defines model for SystemDeviceHealthEventType.
@@ -2642,22 +3028,35 @@ type SystemDeviceHealthEventType string
 
 // SystemDeviceHealthSnapshot defines model for SystemDeviceHealthSnapshot.
 type SystemDeviceHealthSnapshot struct {
-	CapturedAt              time.Time                              `json:"captured_at"`
-	Channel                 *int64                                 `json:"channel,omitempty"`
-	ContinuousStreamEnabled *bool                                  `json:"continuous_stream_enabled,omitempty"`
-	DvrId                   *int64                                 `json:"dvr_id,omitempty"`
-	FirmwareVersion         *string                                `json:"firmware_version,omitempty"`
-	Id                      int64                                  `json:"id"`
-	Manufacturer            *string                                `json:"manufacturer,omitempty"`
-	Model                   *string                                `json:"model,omitempty"`
-	Name                    string                                 `json:"name"`
-	RecordingEnabled        *bool                                  `json:"recording_enabled,omitempty"`
-	ResourceId              int64                                  `json:"resource_id"`
-	ResourceType            SystemDeviceHealthSnapshotResourceType `json:"resource_type"`
-	SerialNumber            *string                                `json:"serial_number,omitempty"`
-	Source                  SystemDeviceHealthSnapshotSource       `json:"source"`
-	Status                  SystemDeviceHealthSnapshotStatus       `json:"status"`
-	StreamingEnabled        *bool                                  `json:"streaming_enabled,omitempty"`
+	CapturedAt time.Time `json:"captured_at"`
+	Channel    *int64    `json:"channel,omitempty"`
+
+	// ConnectivityAlertOpen An unresolved connectivity alert exists for this device, independently of the latest alert and its acknowledgement.
+	ConnectivityAlertOpen   *bool   `json:"connectivity_alert_open,omitempty"`
+	ContinuousStreamEnabled *bool   `json:"continuous_stream_enabled,omitempty"`
+	DvrId                   *int64  `json:"dvr_id,omitempty"`
+	FirmwareVersion         *string `json:"firmware_version,omitempty"`
+	Id                      int64   `json:"id"`
+
+	// LastSignalAt Last positive SDK or video observation. Catalog refreshes do not advance this timestamp.
+	LastSignalAt     *time.Time                             `json:"last_signal_at,omitempty"`
+	Manufacturer     *string                                `json:"manufacturer,omitempty"`
+	Model            *string                                `json:"model,omitempty"`
+	Name             string                                 `json:"name"`
+	Quality          *VideoQuality                          `json:"quality,omitempty"`
+	RecordingEnabled *bool                                  `json:"recording_enabled,omitempty"`
+	ResourceId       int64                                  `json:"resource_id"`
+	ResourceType     SystemDeviceHealthSnapshotResourceType `json:"resource_type"`
+	SerialNumber     *string                                `json:"serial_number,omitempty"`
+	Source           SystemDeviceHealthSnapshotSource       `json:"source"`
+	Status           SystemDeviceHealthSnapshotStatus       `json:"status"`
+
+	// Storage Latest DVR storage summary. Present only on DVR snapshots; per-channel recording details are not exposed.
+	Storage          *DeviceStorage `json:"storage,omitempty"`
+	StreamingEnabled *bool          `json:"streaming_enabled,omitempty"`
+
+	// VideoDegradationOpen Whether the camera has an unresolved VIDEO_DEGRADED alert, even if another alert is newer.
+	VideoDegradationOpen *bool `json:"video_degradation_open,omitempty"`
 }
 
 // SystemDeviceHealthSnapshotResourceType defines model for SystemDeviceHealthSnapshot.ResourceType.
@@ -2897,6 +3296,18 @@ type SystemMediaConversionConfigResponse struct {
 	Data SystemMediaConversionConfig `json:"data"`
 }
 
+// SystemSsoConnectionTest defines model for SystemSsoConnectionTest.
+type SystemSsoConnectionTest struct {
+	Message  string    `json:"message"`
+	Success  bool      `json:"success"`
+	TestedAt time.Time `json:"tested_at"`
+}
+
+// SystemSsoConnectionTestResponse defines model for SystemSsoConnectionTestResponse.
+type SystemSsoConnectionTestResponse struct {
+	Data SystemSsoConnectionTest `json:"data"`
+}
+
 // SystemSsoExternalIdentity defines model for SystemSsoExternalIdentity.
 type SystemSsoExternalIdentity struct {
 	CreatedAt          time.Time                           `json:"created_at"`
@@ -2915,10 +3326,18 @@ type SystemSsoExternalIdentity struct {
 	UserStatus         SystemSsoExternalIdentityUserStatus `json:"user_status"`
 }
 
+// SystemSsoExternalIdentityCreateRequest defines model for SystemSsoExternalIdentityCreateRequest.
+type SystemSsoExternalIdentityCreateRequest struct {
+	ExternalSubject string `json:"external_subject"`
+	ProviderKey     string `json:"provider_key"`
+	UserId          int64  `json:"user_id"`
+}
+
 // SystemSsoExternalIdentityListResponse defines model for SystemSsoExternalIdentityListResponse.
 type SystemSsoExternalIdentityListResponse struct {
-	Items []SystemSsoExternalIdentity `json:"items"`
-	Meta  PaginationMeta              `json:"meta"`
+	Items       []SystemSsoExternalIdentity `json:"items"`
+	Meta        PaginationMeta              `json:"meta"`
+	UniqueUsers int64                       `json:"unique_users"`
 }
 
 // SystemSsoExternalIdentityRebindRequest defines model for SystemSsoExternalIdentityRebindRequest.
@@ -2936,28 +3355,38 @@ type SystemSsoExternalIdentityUserStatus string
 
 // SystemSsoIdentityProvider defines model for SystemSsoIdentityProvider.
 type SystemSsoIdentityProvider struct {
-	AllowEmailLinking   bool                                     `json:"allow_email_linking"`
-	AllowedEmailDomains []string                                 `json:"allowed_email_domains"`
-	ClientId            string                                   `json:"client_id"`
-	DefaultRoleId       *int64                                   `json:"default_role_id,omitempty"`
-	DepartmentClaimKey  *string                                  `json:"department_claim_key,omitempty"`
-	HasClientSecret     bool                                     `json:"has_client_secret"`
-	Id                  *int64                                   `json:"id,omitempty"`
-	IssuerUrl           string                                   `json:"issuer_url"`
-	Name                string                                   `json:"name"`
-	ProviderKey         string                                   `json:"provider_key"`
-	ProviderType        string                                   `json:"provider_type"`
-	RedirectUrl         string                                   `json:"redirect_url"`
-	RequiredClaims      []SystemSsoIdentityProviderRequiredClaim `json:"required_claims"`
-	RoleClaimKey        *string                                  `json:"role_claim_key,omitempty"`
-	RoleMappings        *[]SystemSsoIdentityProviderRoleMapping  `json:"role_mappings,omitempty"`
-	RuntimeEnabled      bool                                     `json:"runtime_enabled"`
-	Scopes              []string                                 `json:"scopes"`
-	Status              SystemSsoIdentityProviderStatus          `json:"status"`
-	SyncEmail           bool                                     `json:"sync_email"`
-	SyncFullName        bool                                     `json:"sync_full_name"`
-	SyncRole            bool                                     `json:"sync_role"`
+	AllowEmailLinking   bool     `json:"allow_email_linking"`
+	AllowedEmailDomains []string `json:"allowed_email_domains"`
+	ClientId            string   `json:"client_id"`
+
+	// CredentialUnavailable Stored client credential could not be read. Login stays disabled for this provider.
+	CredentialUnavailable *bool                                    `json:"credential_unavailable,omitempty"`
+	DefaultRoleId         *int64                                   `json:"default_role_id,omitempty"`
+	DepartmentClaimKey    *string                                  `json:"department_claim_key,omitempty"`
+	HasClientSecret       bool                                     `json:"has_client_secret"`
+	Id                    *int64                                   `json:"id,omitempty"`
+	IssuerUrl             string                                   `json:"issuer_url"`
+	LastTestAt            *time.Time                               `json:"last_test_at,omitempty"`
+	LastTestMessage       *string                                  `json:"last_test_message,omitempty"`
+	LastTestSuccess       *bool                                    `json:"last_test_success,omitempty"`
+	Name                  string                                   `json:"name"`
+	ProviderKey           string                                   `json:"provider_key"`
+	ProviderType          string                                   `json:"provider_type"`
+	RedirectUrl           string                                   `json:"redirect_url"`
+	RequiredClaims        []SystemSsoIdentityProviderRequiredClaim `json:"required_claims"`
+	RoleClaimKey          *string                                  `json:"role_claim_key,omitempty"`
+	RoleMappings          []SystemSsoIdentityProviderRoleMapping   `json:"role_mappings"`
+	RuntimeEnabled        bool                                     `json:"runtime_enabled"`
+	Scopes                []string                                 `json:"scopes"`
+	Source                SystemSsoIdentityProviderSource          `json:"source"`
+	Status                SystemSsoIdentityProviderStatus          `json:"status"`
+	SyncEmail             bool                                     `json:"sync_email"`
+	SyncFullName          bool                                     `json:"sync_full_name"`
+	SyncRole              bool                                     `json:"sync_role"`
 }
+
+// SystemSsoIdentityProviderSource defines model for SystemSsoIdentityProvider.Source.
+type SystemSsoIdentityProviderSource string
 
 // SystemSsoIdentityProviderCreateRequest defines model for SystemSsoIdentityProviderCreateRequest.
 type SystemSsoIdentityProviderCreateRequest struct {
@@ -2983,7 +3412,9 @@ type SystemSsoIdentityProviderCreateRequest struct {
 
 // SystemSsoIdentityProviderListResponse defines model for SystemSsoIdentityProviderListResponse.
 type SystemSsoIdentityProviderListResponse struct {
-	Items []SystemSsoIdentityProvider `json:"items"`
+	// DeniedLast24h Recorded SSO denials in the previous 24 hours, for readers with auth_activity.read
+	DeniedLast24h *int64                      `json:"denied_last_24h,omitempty"`
+	Items         []SystemSsoIdentityProvider `json:"items"`
 }
 
 // SystemSsoIdentityProviderRequiredClaim defines model for SystemSsoIdentityProviderRequiredClaim.
@@ -3226,6 +3657,29 @@ type UserUpdateRequest struct {
 // UserUpdateRequestStatus defines model for UserUpdateRequest.Status.
 type UserUpdateRequestStatus string
 
+// VideoQuality defines model for VideoQuality.
+type VideoQuality struct {
+	BitrateKbps int64 `json:"bitrate_kbps"`
+
+	// DroppedPackets Local discards in the observed window, not a network loss estimate.
+	DroppedPackets int64               `json:"dropped_packets"`
+	Fps            float64             `json:"fps"`
+	Mode           VideoQualityMode    `json:"mode"`
+	ObservedAt     time.Time           `json:"observed_at"`
+	Profile        VideoQualityProfile `json:"profile"`
+	State          VideoQualityState   `json:"state"`
+	WindowMs       int64               `json:"window_ms"`
+}
+
+// VideoQualityMode defines model for VideoQuality.Mode.
+type VideoQualityMode string
+
+// VideoQualityProfile defines model for VideoQuality.Profile.
+type VideoQualityProfile string
+
+// VideoQualityState defines model for VideoQuality.State.
+type VideoQualityState string
+
 // OrderParam defines model for OrderParam.
 type OrderParam string
 
@@ -3246,6 +3700,9 @@ type BadRequest = ErrorResponse
 
 // Conflict defines model for Conflict.
 type Conflict = ErrorResponse
+
+// Forbidden defines model for Forbidden.
+type Forbidden = ErrorResponse
 
 // NotFound defines model for NotFound.
 type NotFound = ErrorResponse
@@ -3436,15 +3893,17 @@ type GetV1SystemAuthActivityExportParams struct {
 
 // GetV1SystemDeviceHealthEventsParams defines parameters for GetV1SystemDeviceHealthEvents.
 type GetV1SystemDeviceHealthEventsParams struct {
-	ResourceType string                       `form:"resource_type" json:"resource_type"`
-	ResourceId   int64                        `form:"resource_id" json:"resource_id"`
-	Severity     *SystemAlertSeverity         `form:"severity,omitempty" json:"severity,omitempty"`
-	State        *SystemAlertInventoryState   `form:"state,omitempty" json:"state,omitempty"`
-	EventType    *SystemDeviceHealthEventType `form:"event_type,omitempty" json:"event_type,omitempty"`
-	StartAt      *time.Time                   `form:"start_at,omitempty" json:"start_at,omitempty"`
-	EndAt        *time.Time                   `form:"end_at,omitempty" json:"end_at,omitempty"`
-	Limit        *int                         `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset       *int                         `form:"offset,omitempty" json:"offset,omitempty"`
+	// IncludeAvailability Include connectivity alert statistics for this resource and time window, independent of other filters and pagination.
+	IncludeAvailability *bool                        `form:"include_availability,omitempty" json:"include_availability,omitempty"`
+	ResourceType        string                       `form:"resource_type" json:"resource_type"`
+	ResourceId          int64                        `form:"resource_id" json:"resource_id"`
+	Severity            *SystemAlertSeverity         `form:"severity,omitempty" json:"severity,omitempty"`
+	State               *SystemAlertInventoryState   `form:"state,omitempty" json:"state,omitempty"`
+	EventType           *SystemDeviceHealthEventType `form:"event_type,omitempty" json:"event_type,omitempty"`
+	StartAt             *time.Time                   `form:"start_at,omitempty" json:"start_at,omitempty"`
+	EndAt               *time.Time                   `form:"end_at,omitempty" json:"end_at,omitempty"`
+	Limit               *int                         `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset              *int                         `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // GetV1SystemDeviceHealthEventsExportParams defines parameters for GetV1SystemDeviceHealthEventsExport.
@@ -3526,6 +3985,14 @@ type GetV1SystemSsoExternalIdentitiesParams struct {
 // GetV1SystemSsoExternalIdentitiesParamsOrder defines parameters for GetV1SystemSsoExternalIdentities.
 type GetV1SystemSsoExternalIdentitiesParamsOrder string
 
+// GetV1SystemStorageIncidentsParams defines parameters for GetV1SystemStorageIncidents.
+type GetV1SystemStorageIncidentsParams struct {
+	Limit           *int   `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset          *int   `form:"offset,omitempty" json:"offset,omitempty"`
+	IncidentId      *int64 `form:"incident_id,omitempty" json:"incident_id,omitempty"`
+	IncludeResolved *bool  `form:"include_resolved,omitempty" json:"include_resolved,omitempty"`
+}
+
 // GetV1SystemWebhooksParams defines parameters for GetV1SystemWebhooks.
 type GetV1SystemWebhooksParams struct {
 	Status *SystemWebhookEndpointStatus `form:"status,omitempty" json:"status,omitempty"`
@@ -3557,6 +4024,19 @@ type GetV1VmsBulkOperationJobsParams struct {
 // GetV1VmsBulkOperationJobsParamsOrder defines parameters for GetV1VmsBulkOperationJobs.
 type GetV1VmsBulkOperationJobsParamsOrder string
 
+// GetV1VmsBulkOperationJobsJobIdParams defines parameters for GetV1VmsBulkOperationJobsJobId.
+type GetV1VmsBulkOperationJobsJobIdParams struct {
+	// SummaryOnly Return the job summary without item results.
+	SummaryOnly *bool `form:"summary_only,omitempty" json:"summary_only,omitempty"`
+}
+
+// GetV1VmsBulkOperationJobsJobIdItemsParams defines parameters for GetV1VmsBulkOperationJobsJobIdItems.
+type GetV1VmsBulkOperationJobsJobIdItemsParams struct {
+	// AfterItemId Use next_after_item_id from the previous response. Omit to read from the start.
+	AfterItemId *int64 `form:"after_item_id,omitempty" json:"after_item_id,omitempty"`
+	Limit       *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // GetV1VmsEvidenceParams defines parameters for GetV1VmsEvidence.
 type GetV1VmsEvidenceParams struct {
 	Page      *PageParam                   `form:"page,omitempty" json:"page,omitempty"`
@@ -3580,6 +4060,11 @@ type GetV1VmsEvidenceParamsOrder string
 
 // GetV1VmsPeriodRecordingRequestsParams defines parameters for GetV1VmsPeriodRecordingRequests.
 type GetV1VmsPeriodRecordingRequestsParams struct {
+	// From Inclusive overlap start. Requires camera_id and to, at most 24 hours apart.
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Exclusive overlap end.
+	To       *time.Time                                   `form:"to,omitempty" json:"to,omitempty"`
 	Page     *PageParam                                   `form:"page,omitempty" json:"page,omitempty"`
 	PerPage  *PerPageParam                                `form:"per_page,omitempty" json:"per_page,omitempty"`
 	Sort     *GetV1VmsPeriodRecordingRequestsParamsSort   `form:"sort,omitempty" json:"sort,omitempty"`
@@ -3600,8 +4085,39 @@ type GetV1VmsPeriodRecordingRequestsParamsOrder string
 // GetV1VmsPeriodRecordingRequestsParamsStatus defines parameters for GetV1VmsPeriodRecordingRequests.
 type GetV1VmsPeriodRecordingRequestsParamsStatus string
 
+// GetV1VmsRecordingCoverageParams defines parameters for GetV1VmsRecordingCoverage.
+type GetV1VmsRecordingCoverageParams struct {
+	From          time.Time `form:"from" json:"from"`
+	To            time.Time `form:"to" json:"to"`
+	CondominiumId *int64    `form:"condominium_id,omitempty" json:"condominium_id,omitempty"`
+	DvrId         *int64    `form:"dvr_id,omitempty" json:"dvr_id,omitempty"`
+	CameraId      *int64    `form:"camera_id,omitempty" json:"camera_id,omitempty"`
+
+	// PageSize Optional maximum number of observations on a page.
+	PageSize *int `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Opaque unpadded base64url token returned by the preceding page. Requires page_size.
+	PageToken *string `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// GetV1VmsRecordingRecoveryParams defines parameters for GetV1VmsRecordingRecovery.
+type GetV1VmsRecordingRecoveryParams struct {
+	Scope GetV1VmsRecordingRecoveryParamsScope `form:"scope" json:"scope"`
+
+	// TargetId Omit or use zero for the global scope; all other scopes require a positive target ID.
+	TargetId *int64 `form:"target_id,omitempty" json:"target_id,omitempty"`
+}
+
+// GetV1VmsRecordingRecoveryParamsScope defines parameters for GetV1VmsRecordingRecovery.
+type GetV1VmsRecordingRecoveryParamsScope string
+
 // GetV1VmsRecordingSchedulesParams defines parameters for GetV1VmsRecordingSchedules.
 type GetV1VmsRecordingSchedulesParams struct {
+	// From Include occurrences scheduled at or after this instant for each schedule on the page. Requires to and camera_id. Maximum 24 hours.
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Exclusive end of the occurrence interval. Requires from and camera_id.
+	To       *time.Time                              `form:"to,omitempty" json:"to,omitempty"`
 	Page     *PageParam                              `form:"page,omitempty" json:"page,omitempty"`
 	PerPage  *PerPageParam                           `form:"per_page,omitempty" json:"per_page,omitempty"`
 	Sort     *GetV1VmsRecordingSchedulesParamsSort   `form:"sort,omitempty" json:"sort,omitempty"`
@@ -3624,6 +4140,11 @@ type GetV1VmsRecordingSchedulesParamsStatus string
 
 // GetV1VmsRecordingsParams defines parameters for GetV1VmsRecordings.
 type GetV1VmsRecordingsParams struct {
+	// From Start of a half-open interval overlapping this camera's media. Requires to and camera_id. Maximum 24 hours.
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Exclusive end of the interval. Requires from and camera_id.
+	To       *time.Time                      `form:"to,omitempty" json:"to,omitempty"`
 	Page     *int                            `form:"page,omitempty" json:"page,omitempty"`
 	PerPage  *int                            `form:"per_page,omitempty" json:"per_page,omitempty"`
 	Sort     *GetV1VmsRecordingsParamsSort   `form:"sort,omitempty" json:"sort,omitempty"`
@@ -3663,6 +4184,11 @@ type GetV1VmsRecordingsRecordingIdSnapshotParams struct {
 
 // GetV1VmsReplaysParams defines parameters for GetV1VmsReplays.
 type GetV1VmsReplaysParams struct {
+	// From Start of a half-open interval overlapping this camera's media. Requires to and camera_id. Maximum 24 hours.
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Exclusive end of the interval. Requires from and camera_id.
+	To       *time.Time                   `form:"to,omitempty" json:"to,omitempty"`
 	Page     *PageParam                   `form:"page,omitempty" json:"page,omitempty"`
 	PerPage  *PerPageParam                `form:"per_page,omitempty" json:"per_page,omitempty"`
 	Sort     *SortParam                   `form:"sort,omitempty" json:"sort,omitempty"`
@@ -3812,6 +4338,9 @@ type PostV1SystemExternalEventsJSONRequestBody = ExternalEventIngestRequest
 // PutV1SystemMediaConversionConfigJSONRequestBody defines body for PutV1SystemMediaConversionConfig for application/json ContentType.
 type PutV1SystemMediaConversionConfigJSONRequestBody = UpdateSystemMediaConversionConfigRequest
 
+// PostV1SystemSsoExternalIdentitiesJSONRequestBody defines body for PostV1SystemSsoExternalIdentities for application/json ContentType.
+type PostV1SystemSsoExternalIdentitiesJSONRequestBody = SystemSsoExternalIdentityCreateRequest
+
 // PostV1SystemSsoExternalIdentitiesExternalIdentityIdRebindJSONRequestBody defines body for PostV1SystemSsoExternalIdentitiesExternalIdentityIdRebind for application/json ContentType.
 type PostV1SystemSsoExternalIdentitiesExternalIdentityIdRebindJSONRequestBody = SystemSsoExternalIdentityRebindRequest
 
@@ -3820,6 +4349,9 @@ type PostV1SystemSsoIdentityProvidersJSONRequestBody = SystemSsoIdentityProvider
 
 // PatchV1SystemSsoIdentityProvidersProviderKeyJSONRequestBody defines body for PatchV1SystemSsoIdentityProvidersProviderKey for application/json ContentType.
 type PatchV1SystemSsoIdentityProvidersProviderKeyJSONRequestBody = SystemSsoIdentityProviderUpdateRequest
+
+// PatchV1SystemStorageIncidentsIncidentIdJSONRequestBody defines body for PatchV1SystemStorageIncidentsIncidentId for application/json ContentType.
+type PatchV1SystemStorageIncidentsIncidentIdJSONRequestBody = StorageIncidentUpdate
 
 // PostV1SystemWebhooksJSONRequestBody defines body for PostV1SystemWebhooks for application/json ContentType.
 type PostV1SystemWebhooksJSONRequestBody = SystemWebhookEndpointUpsertRequest
@@ -3869,6 +4401,9 @@ type PostV1VmsDvrDvrIdStreamsStartJSONRequestBody = StartStreamsRequest
 // PostV1VmsDvrDvrIdSyncApplyJSONRequestBody defines body for PostV1VmsDvrDvrIdSyncApply for application/json ContentType.
 type PostV1VmsDvrDvrIdSyncApplyJSONRequestBody = DvrSyncApplyRequest
 
+// PostV1VmsDvrDvrIdTimelineRecoveriesJSONRequestBody defines body for PostV1VmsDvrDvrIdTimelineRecoveries for application/json ContentType.
+type PostV1VmsDvrDvrIdTimelineRecoveriesJSONRequestBody = PeriodRecordingRequestCreate
+
 // PostV1VmsDvrsImportJobsJSONRequestBody defines body for PostV1VmsDvrsImportJobs for application/json ContentType.
 type PostV1VmsDvrsImportJobsJSONRequestBody = DvrJsonImportJobRequest
 
@@ -3895,6 +4430,9 @@ type PatchV1VmsRecordingProfilesProfileIdJSONRequestBody = RecordingProfileUpser
 
 // PostV1VmsRecordingProfilesProfileIdApplyCameraJSONRequestBody defines body for PostV1VmsRecordingProfilesProfileIdApplyCamera for application/json ContentType.
 type PostV1VmsRecordingProfilesProfileIdApplyCameraJSONRequestBody = RecordingProfileApplyCameraRequest
+
+// PutV1VmsRecordingRecoveryJSONRequestBody defines body for PutV1VmsRecordingRecovery for application/json ContentType.
+type PutV1VmsRecordingRecoveryJSONRequestBody = RecordingRecoveryUpdateRequest
 
 // PostV1VmsRecordingSchedulesJSONRequestBody defines body for PostV1VmsRecordingSchedules for application/json ContentType.
 type PostV1VmsRecordingSchedulesJSONRequestBody = RecordingScheduleUpsertRequest
@@ -4171,13 +4709,16 @@ type ServerInterface interface {
 	// List SSO external identity bindings
 	// (GET /v1/system/sso/external-identities)
 	GetV1SystemSsoExternalIdentities(c *gin.Context, params GetV1SystemSsoExternalIdentitiesParams)
+	// Associate a provider subject with an active local user
+	// (POST /v1/system/sso/external-identities)
+	PostV1SystemSsoExternalIdentities(c *gin.Context)
 	// Delete a persisted SSO external identity binding
 	// (DELETE /v1/system/sso/external-identities/{external_identity_id})
 	DeleteV1SystemSsoExternalIdentitiesExternalIdentityId(c *gin.Context, externalIdentityId int64)
 	// Rebind an external identity to another local user
 	// (POST /v1/system/sso/external-identities/{external_identity_id}/rebind)
 	PostV1SystemSsoExternalIdentitiesExternalIdentityIdRebind(c *gin.Context, externalIdentityId int64)
-	// List configured SSO identity providers available in runtime
+	// List SSO providers including drafts and environment configurations
 	// (GET /v1/system/sso/identity-providers)
 	GetV1SystemSsoIdentityProviders(c *gin.Context)
 	// Create a persisted SSO identity provider
@@ -4186,6 +4727,15 @@ type ServerInterface interface {
 	// Update a persisted runtime SSO identity provider
 	// (PATCH /v1/system/sso/identity-providers/{provider_key})
 	PatchV1SystemSsoIdentityProvidersProviderKey(c *gin.Context, providerKey string)
+	// Check OIDC discovery for a saved provider without opening a user session
+	// (POST /v1/system/sso/identity-providers/{provider_key}/test)
+	PostV1SystemSsoIdentityProvidersProviderKeyTest(c *gin.Context, providerKey string)
+	// List storage incidents in the authenticated scope, newest first
+	// (GET /v1/system/storage-incidents)
+	GetV1SystemStorageIncidents(c *gin.Context, params GetV1SystemStorageIncidentsParams)
+	// Update an incident using its current revision
+	// (PATCH /v1/system/storage-incidents/{incident_id})
+	PatchV1SystemStorageIncidentsIncidentId(c *gin.Context, incidentId int64)
 	// List managed webhook endpoints
 	// (GET /v1/system/webhooks)
 	GetV1SystemWebhooks(c *gin.Context, params GetV1SystemWebhooksParams)
@@ -4212,7 +4762,10 @@ type ServerInterface interface {
 	GetV1VmsBulkOperationJobs(c *gin.Context, params GetV1VmsBulkOperationJobsParams)
 	// Get a persisted bulk operation job with item results
 	// (GET /v1/vms/bulk-operation-jobs/{job_id})
-	GetV1VmsBulkOperationJobsJobId(c *gin.Context, jobId int64)
+	GetV1VmsBulkOperationJobsJobId(c *gin.Context, jobId int64, params GetV1VmsBulkOperationJobsJobIdParams)
+	// List the items for a persisted bulk operation job
+	// (GET /v1/vms/bulk-operation-jobs/{job_id}/items)
+	GetV1VmsBulkOperationJobsJobIdItems(c *gin.Context, jobId int64, params GetV1VmsBulkOperationJobsJobIdItemsParams)
 	// List saved camera groups visible to the current user
 	// (GET /v1/vms/camera-groups)
 	GetV1VmsCameraGroups(c *gin.Context)
@@ -4264,6 +4817,9 @@ type ServerInterface interface {
 	// Discover DVR metadata and named cameras before applying catalog sync
 	// (POST /v1/vms/dvr/{dvr_id}/sync-preview)
 	PostV1VmsDvrDvrIdSyncPreview(c *gin.Context, dvrId int64)
+	// Reserve an uncovered historical interval or return the existing request
+	// (POST /v1/vms/dvr/{dvr_id}/timeline-recoveries)
+	PostV1VmsDvrDvrIdTimelineRecoveries(c *gin.Context, dvrId int64)
 	// Enqueue a persisted DVR JSON import job
 	// (POST /v1/vms/dvrs/import-jobs)
 	PostV1VmsDvrsImportJobs(c *gin.Context)
@@ -4300,6 +4856,9 @@ type ServerInterface interface {
 	// Get period recording request detail
 	// (GET /v1/vms/period-recording-requests/{request_id})
 	GetV1VmsPeriodRecordingRequestsRequestId(c *gin.Context, requestId int64)
+	// List coverage observations for occurrences starting in [from, to)
+	// (GET /v1/vms/recording-coverage)
+	GetV1VmsRecordingCoverage(c *gin.Context, params GetV1VmsRecordingCoverageParams)
 	// Get global recording policy
 	// (GET /v1/vms/recording-policy)
 	GetV1VmsRecordingPolicy(c *gin.Context)
@@ -4321,6 +4880,12 @@ type ServerInterface interface {
 	// Apply a reusable weekly recording profile to a single camera
 	// (POST /v1/vms/recording-profiles/{profile_id}/apply-camera)
 	PostV1VmsRecordingProfilesProfileIdApplyCamera(c *gin.Context, profileId int64)
+	// Get recording recovery policy and operational indicators for a scope
+	// (GET /v1/vms/recording-recovery)
+	GetV1VmsRecordingRecovery(c *gin.Context, params GetV1VmsRecordingRecoveryParams)
+	// Update recording recovery policy for a scope using optimistic concurrency
+	// (PUT /v1/vms/recording-recovery)
+	PutV1VmsRecordingRecovery(c *gin.Context)
 	// List weekly recording schedules
 	// (GET /v1/vms/recording-schedules)
 	GetV1VmsRecordingSchedules(c *gin.Context, params GetV1VmsRecordingSchedulesParams)
@@ -6397,6 +6962,14 @@ func (siw *ServerInterfaceWrapper) GetV1SystemDeviceHealthEvents(c *gin.Context)
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetV1SystemDeviceHealthEventsParams
 
+	// ------------- Optional query parameter "include_availability" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "include_availability", c.Request.URL.Query(), &params.IncludeAvailability)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter include_availability: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	// ------------- Required query parameter "resource_type" -------------
 
 	if paramValue := c.Query("resource_type"); paramValue != "" {
@@ -7212,6 +7785,21 @@ func (siw *ServerInterfaceWrapper) GetV1SystemSsoExternalIdentities(c *gin.Conte
 	siw.Handler.GetV1SystemSsoExternalIdentities(c, params)
 }
 
+// PostV1SystemSsoExternalIdentities operation middleware
+func (siw *ServerInterfaceWrapper) PostV1SystemSsoExternalIdentities(c *gin.Context) {
+
+	c.Set(BearerAuthScopes, []string{})
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PostV1SystemSsoExternalIdentities(c)
+}
+
 // DeleteV1SystemSsoExternalIdentitiesExternalIdentityId operation middleware
 func (siw *ServerInterfaceWrapper) DeleteV1SystemSsoExternalIdentitiesExternalIdentityId(c *gin.Context) {
 
@@ -7318,6 +7906,114 @@ func (siw *ServerInterfaceWrapper) PatchV1SystemSsoIdentityProvidersProviderKey(
 	}
 
 	siw.Handler.PatchV1SystemSsoIdentityProvidersProviderKey(c, providerKey)
+}
+
+// PostV1SystemSsoIdentityProvidersProviderKeyTest operation middleware
+func (siw *ServerInterfaceWrapper) PostV1SystemSsoIdentityProvidersProviderKeyTest(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "provider_key" -------------
+	var providerKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "provider_key", c.Param("provider_key"), &providerKey, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter provider_key: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	c.Set(BearerAuthScopes, []string{})
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PostV1SystemSsoIdentityProvidersProviderKeyTest(c, providerKey)
+}
+
+// GetV1SystemStorageIncidents operation middleware
+func (siw *ServerInterfaceWrapper) GetV1SystemStorageIncidents(c *gin.Context) {
+
+	var err error
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetV1SystemStorageIncidentsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", c.Request.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "offset", c.Request.URL.Query(), &params.Offset)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter offset: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "incident_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "incident_id", c.Request.URL.Query(), &params.IncidentId)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter incident_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "include_resolved" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "include_resolved", c.Request.URL.Query(), &params.IncludeResolved)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter include_resolved: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetV1SystemStorageIncidents(c, params)
+}
+
+// PatchV1SystemStorageIncidentsIncidentId operation middleware
+func (siw *ServerInterfaceWrapper) PatchV1SystemStorageIncidentsIncidentId(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "incident_id" -------------
+	var incidentId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "incident_id", c.Param("incident_id"), &incidentId, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter incident_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PatchV1SystemStorageIncidentsIncidentId(c, incidentId)
 }
 
 // GetV1SystemWebhooks operation middleware
@@ -7659,6 +8355,17 @@ func (siw *ServerInterfaceWrapper) GetV1VmsBulkOperationJobsJobId(c *gin.Context
 
 	c.Set(BearerAuthScopes, []string{})
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetV1VmsBulkOperationJobsJobIdParams
+
+	// ------------- Optional query parameter "summary_only" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "summary_only", c.Request.URL.Query(), &params.SummaryOnly)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter summary_only: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -7666,7 +8373,54 @@ func (siw *ServerInterfaceWrapper) GetV1VmsBulkOperationJobsJobId(c *gin.Context
 		}
 	}
 
-	siw.Handler.GetV1VmsBulkOperationJobsJobId(c, jobId)
+	siw.Handler.GetV1VmsBulkOperationJobsJobId(c, jobId, params)
+}
+
+// GetV1VmsBulkOperationJobsJobIdItems operation middleware
+func (siw *ServerInterfaceWrapper) GetV1VmsBulkOperationJobsJobIdItems(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", c.Param("job_id"), &jobId, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter job_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetV1VmsBulkOperationJobsJobIdItemsParams
+
+	// ------------- Optional query parameter "after_item_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "after_item_id", c.Request.URL.Query(), &params.AfterItemId)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter after_item_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "limit", c.Request.URL.Query(), &params.Limit)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetV1VmsBulkOperationJobsJobIdItems(c, jobId, params)
 }
 
 // GetV1VmsCameraGroups operation middleware
@@ -8123,6 +8877,34 @@ func (siw *ServerInterfaceWrapper) PostV1VmsDvrDvrIdSyncPreview(c *gin.Context) 
 	siw.Handler.PostV1VmsDvrDvrIdSyncPreview(c, dvrId)
 }
 
+// PostV1VmsDvrDvrIdTimelineRecoveries operation middleware
+func (siw *ServerInterfaceWrapper) PostV1VmsDvrDvrIdTimelineRecoveries(c *gin.Context) {
+
+	var err error
+
+	// ------------- Path parameter "dvr_id" -------------
+	var dvrId int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dvr_id", c.Param("dvr_id"), &dvrId, runtime.BindStyledParameterOptions{Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter dvr_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PostV1VmsDvrDvrIdTimelineRecoveries(c, dvrId)
+}
+
 // PostV1VmsDvrsImportJobs operation middleware
 func (siw *ServerInterfaceWrapper) PostV1VmsDvrsImportJobs(c *gin.Context) {
 
@@ -8460,6 +9242,22 @@ func (siw *ServerInterfaceWrapper) GetV1VmsPeriodRecordingRequests(c *gin.Contex
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetV1VmsPeriodRecordingRequestsParams
 
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "from", c.Request.URL.Query(), &params.From)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter from: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "to", c.Request.URL.Query(), &params.To)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter to: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	// ------------- Optional query parameter "page" -------------
 
 	err = runtime.BindQueryParameter("form", true, false, "page", c.Request.URL.Query(), &params.Page)
@@ -8568,6 +9366,98 @@ func (siw *ServerInterfaceWrapper) GetV1VmsPeriodRecordingRequestsRequestId(c *g
 	}
 
 	siw.Handler.GetV1VmsPeriodRecordingRequestsRequestId(c, requestId)
+}
+
+// GetV1VmsRecordingCoverage operation middleware
+func (siw *ServerInterfaceWrapper) GetV1VmsRecordingCoverage(c *gin.Context) {
+
+	var err error
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetV1VmsRecordingCoverageParams
+
+	// ------------- Required query parameter "from" -------------
+
+	if paramValue := c.Query("from"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Query argument from is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "from", c.Request.URL.Query(), &params.From)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter from: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	if paramValue := c.Query("to"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Query argument to is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "to", c.Request.URL.Query(), &params.To)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter to: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "condominium_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "condominium_id", c.Request.URL.Query(), &params.CondominiumId)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter condominium_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "dvr_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "dvr_id", c.Request.URL.Query(), &params.DvrId)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter dvr_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "camera_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "camera_id", c.Request.URL.Query(), &params.CameraId)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter camera_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "page_size", c.Request.URL.Query(), &params.PageSize)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter page_size: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "page_token", c.Request.URL.Query(), &params.PageToken)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter page_token: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetV1VmsRecordingCoverage(c, params)
 }
 
 // GetV1VmsRecordingPolicy operation middleware
@@ -8722,6 +9612,68 @@ func (siw *ServerInterfaceWrapper) PostV1VmsRecordingProfilesProfileIdApplyCamer
 	siw.Handler.PostV1VmsRecordingProfilesProfileIdApplyCamera(c, profileId)
 }
 
+// GetV1VmsRecordingRecovery operation middleware
+func (siw *ServerInterfaceWrapper) GetV1VmsRecordingRecovery(c *gin.Context) {
+
+	var err error
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetV1VmsRecordingRecoveryParams
+
+	// ------------- Required query parameter "scope" -------------
+
+	if paramValue := c.Query("scope"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Query argument scope is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "scope", c.Request.URL.Query(), &params.Scope)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter scope: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "target_id" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "target_id", c.Request.URL.Query(), &params.TargetId)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter target_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetV1VmsRecordingRecovery(c, params)
+}
+
+// PutV1VmsRecordingRecovery operation middleware
+func (siw *ServerInterfaceWrapper) PutV1VmsRecordingRecovery(c *gin.Context) {
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PutV1VmsRecordingRecovery(c)
+}
+
 // GetV1VmsRecordingSchedules operation middleware
 func (siw *ServerInterfaceWrapper) GetV1VmsRecordingSchedules(c *gin.Context) {
 
@@ -8733,6 +9685,22 @@ func (siw *ServerInterfaceWrapper) GetV1VmsRecordingSchedules(c *gin.Context) {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetV1VmsRecordingSchedulesParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "from", c.Request.URL.Query(), &params.From)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter from: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "to", c.Request.URL.Query(), &params.To)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter to: %w", err), http.StatusBadRequest)
+		return
+	}
 
 	// ------------- Optional query parameter "page" -------------
 
@@ -8900,6 +9868,22 @@ func (siw *ServerInterfaceWrapper) GetV1VmsRecordings(c *gin.Context) {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetV1VmsRecordingsParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "from", c.Request.URL.Query(), &params.From)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter from: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "to", c.Request.URL.Query(), &params.To)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter to: %w", err), http.StatusBadRequest)
+		return
+	}
 
 	// ------------- Optional query parameter "page" -------------
 
@@ -9291,6 +10275,22 @@ func (siw *ServerInterfaceWrapper) GetV1VmsReplays(c *gin.Context) {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetV1VmsReplaysParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "from", c.Request.URL.Query(), &params.From)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter from: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "to", c.Request.URL.Query(), &params.To)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter to: %w", err), http.StatusBadRequest)
+		return
+	}
 
 	// ------------- Optional query parameter "page" -------------
 
@@ -10036,11 +11036,15 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/v1/system/media-conversion-config", wrapper.GetV1SystemMediaConversionConfig)
 	router.PUT(options.BaseURL+"/v1/system/media-conversion-config", wrapper.PutV1SystemMediaConversionConfig)
 	router.GET(options.BaseURL+"/v1/system/sso/external-identities", wrapper.GetV1SystemSsoExternalIdentities)
+	router.POST(options.BaseURL+"/v1/system/sso/external-identities", wrapper.PostV1SystemSsoExternalIdentities)
 	router.DELETE(options.BaseURL+"/v1/system/sso/external-identities/:external_identity_id", wrapper.DeleteV1SystemSsoExternalIdentitiesExternalIdentityId)
 	router.POST(options.BaseURL+"/v1/system/sso/external-identities/:external_identity_id/rebind", wrapper.PostV1SystemSsoExternalIdentitiesExternalIdentityIdRebind)
 	router.GET(options.BaseURL+"/v1/system/sso/identity-providers", wrapper.GetV1SystemSsoIdentityProviders)
 	router.POST(options.BaseURL+"/v1/system/sso/identity-providers", wrapper.PostV1SystemSsoIdentityProviders)
 	router.PATCH(options.BaseURL+"/v1/system/sso/identity-providers/:provider_key", wrapper.PatchV1SystemSsoIdentityProvidersProviderKey)
+	router.POST(options.BaseURL+"/v1/system/sso/identity-providers/:provider_key/test", wrapper.PostV1SystemSsoIdentityProvidersProviderKeyTest)
+	router.GET(options.BaseURL+"/v1/system/storage-incidents", wrapper.GetV1SystemStorageIncidents)
+	router.PATCH(options.BaseURL+"/v1/system/storage-incidents/:incident_id", wrapper.PatchV1SystemStorageIncidentsIncidentId)
 	router.GET(options.BaseURL+"/v1/system/webhooks", wrapper.GetV1SystemWebhooks)
 	router.POST(options.BaseURL+"/v1/system/webhooks", wrapper.PostV1SystemWebhooks)
 	router.GET(options.BaseURL+"/v1/system/webhooks/deliveries", wrapper.GetV1SystemWebhooksDeliveries)
@@ -10050,6 +11054,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/v1/system/webhooks/:endpoint_id/test", wrapper.PostV1SystemWebhooksEndpointIdTest)
 	router.GET(options.BaseURL+"/v1/vms/bulk-operation-jobs", wrapper.GetV1VmsBulkOperationJobs)
 	router.GET(options.BaseURL+"/v1/vms/bulk-operation-jobs/:job_id", wrapper.GetV1VmsBulkOperationJobsJobId)
+	router.GET(options.BaseURL+"/v1/vms/bulk-operation-jobs/:job_id/items", wrapper.GetV1VmsBulkOperationJobsJobIdItems)
 	router.GET(options.BaseURL+"/v1/vms/camera-groups", wrapper.GetV1VmsCameraGroups)
 	router.POST(options.BaseURL+"/v1/vms/camera-groups", wrapper.PostV1VmsCameraGroups)
 	router.DELETE(options.BaseURL+"/v1/vms/camera-groups/:group_id", wrapper.DeleteV1VmsCameraGroupsGroupId)
@@ -10067,6 +11072,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/v1/vms/dvr/:dvr_id/streams/start", wrapper.PostV1VmsDvrDvrIdStreamsStart)
 	router.POST(options.BaseURL+"/v1/vms/dvr/:dvr_id/sync-apply", wrapper.PostV1VmsDvrDvrIdSyncApply)
 	router.POST(options.BaseURL+"/v1/vms/dvr/:dvr_id/sync-preview", wrapper.PostV1VmsDvrDvrIdSyncPreview)
+	router.POST(options.BaseURL+"/v1/vms/dvr/:dvr_id/timeline-recoveries", wrapper.PostV1VmsDvrDvrIdTimelineRecoveries)
 	router.POST(options.BaseURL+"/v1/vms/dvrs/import-jobs", wrapper.PostV1VmsDvrsImportJobs)
 	router.POST(options.BaseURL+"/v1/vms/dvrs/sync-apply-jobs", wrapper.PostV1VmsDvrsSyncApplyJobs)
 	router.POST(options.BaseURL+"/v1/vms/dvrs/sync-preview-jobs", wrapper.PostV1VmsDvrsSyncPreviewJobs)
@@ -10079,6 +11085,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PATCH(options.BaseURL+"/v1/vms/live-wall-layouts/:layout_id", wrapper.PatchV1VmsLiveWallLayoutsLayoutId)
 	router.GET(options.BaseURL+"/v1/vms/period-recording-requests", wrapper.GetV1VmsPeriodRecordingRequests)
 	router.GET(options.BaseURL+"/v1/vms/period-recording-requests/:request_id", wrapper.GetV1VmsPeriodRecordingRequestsRequestId)
+	router.GET(options.BaseURL+"/v1/vms/recording-coverage", wrapper.GetV1VmsRecordingCoverage)
 	router.GET(options.BaseURL+"/v1/vms/recording-policy", wrapper.GetV1VmsRecordingPolicy)
 	router.PUT(options.BaseURL+"/v1/vms/recording-policy", wrapper.PutV1VmsRecordingPolicy)
 	router.GET(options.BaseURL+"/v1/vms/recording-profiles", wrapper.GetV1VmsRecordingProfiles)
@@ -10086,6 +11093,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.DELETE(options.BaseURL+"/v1/vms/recording-profiles/:profile_id", wrapper.DeleteV1VmsRecordingProfilesProfileId)
 	router.PATCH(options.BaseURL+"/v1/vms/recording-profiles/:profile_id", wrapper.PatchV1VmsRecordingProfilesProfileId)
 	router.POST(options.BaseURL+"/v1/vms/recording-profiles/:profile_id/apply-camera", wrapper.PostV1VmsRecordingProfilesProfileIdApplyCamera)
+	router.GET(options.BaseURL+"/v1/vms/recording-recovery", wrapper.GetV1VmsRecordingRecovery)
+	router.PUT(options.BaseURL+"/v1/vms/recording-recovery", wrapper.PutV1VmsRecordingRecovery)
 	router.GET(options.BaseURL+"/v1/vms/recording-schedules", wrapper.GetV1VmsRecordingSchedules)
 	router.POST(options.BaseURL+"/v1/vms/recording-schedules", wrapper.PostV1VmsRecordingSchedules)
 	router.DELETE(options.BaseURL+"/v1/vms/recording-schedules/:schedule_id", wrapper.DeleteV1VmsRecordingSchedulesScheduleId)

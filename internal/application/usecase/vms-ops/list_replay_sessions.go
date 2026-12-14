@@ -11,6 +11,9 @@ import (
 )
 
 func (u Usecase) ListReplaySessions(ctx context.Context, rctx requestcontext.RequestContext, p pagination.Pagination, filter replaysessionrepo.ListFilter) ([]replaysessionentity.ReplaySession, pagination.Meta, error) {
+	if !validMediaWindow(filter.CameraID, filter.From, filter.To) {
+		return nil, pagination.Meta{}, interfaces.ErrInvalidArgument
+	}
 	if u.ReplaySessions == nil {
 		return nil, pagination.Meta{}, interfaces.ErrUnavailable
 	}

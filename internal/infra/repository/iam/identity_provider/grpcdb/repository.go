@@ -3,17 +3,21 @@ package grpcdb
 import (
 	"context"
 	"fmt"
+	"time"
 
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	identityprovider "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/identity_provider"
 	identityproviderrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/iam/identity_provider"
 	grpcdbshared "github.com/macielcr7/vms-gateway/internal/infra/repository/shared/grpcdb"
 	iampb "github.com/macielcr7/vms-proto-go/gen/database/iam"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type Repository struct {
 	client *grpcdbshared.Client
 }
+
+var _ identityproviderrepo.ConnectionTestRecorder = (*Repository)(nil)
 
 func New(client *grpcdbshared.Client) *Repository {
 	return &Repository{client: client}
@@ -49,6 +53,8 @@ func (r *Repository) ListIdentityProviders(ctx context.Context, rctx requestcont
 
 func (r *Repository) UpsertIdentityProvider(ctx context.Context, rctx requestcontext.RequestContext, in identityproviderrepo.UpsertInput) (identityprovider.IdentityProvider, error) {
 	req := &iampb.UpsertIdentityProviderRequest{
+		CreateOnly:                    in.CreateOnly,
+		UpdateOnly:                    in.UpdateOnly,
 		Context:                       grpcdbshared.ToCommonRequestContext(rctx),
 		ProviderKey:                   in.ProviderKey,
 		Name:                          in.Name,
@@ -87,33 +93,50 @@ func (r *Repository) UpsertIdentityProvider(ctx context.Context, rctx requestcon
 	return toDomainIdentityProvider(resp.GetIdentityProvider()), nil
 }
 
+// RecordConnectionTest stores the result of testing a provider's saved connection.
+func (r *Repository) RecordConnectionTest(ctx context.Context, rctx requestcontext.RequestContext, providerKey string, testedAt time.Time, success bool, message string) error {
+	_, err := r.client.IAM.RecordIdentityProviderConnectionTest(ctx, &iampb.RecordIdentityProviderConnectionTestRequest{
+		Context:     grpcdbshared.ToCommonRequestContext(rctx),
+		ProviderKey: providerKey,
+		TestedAt:    timestamppb.New(testedAt),
+		Success:     success,
+		Message:     message,
+	})
+	return grpcdbshared.MapGRPCError(err)
+}
+
 func toDomainIdentityProvider(item *iampb.IdentityProvider) identityprovider.IdentityProvider {
 	if item == nil {
 		return identityprovider.IdentityProvider{}
 	}
 	return identityprovider.IdentityProvider{
-		ID:                  item.GetId(),
-		ProviderKey:         item.GetProviderKey(),
-		Name:                item.GetName(),
-		Type:                item.GetProviderType(),
-		IssuerURL:           item.GetIssuerUrl(),
-		ClientID:            item.GetClientId(),
-		ClientSecret:        item.GetClientSecret(),
-		RedirectURL:         item.GetRedirectUrl(),
-		Scopes:              item.GetScopes(),
-		AllowEmailLinking:   item.GetAllowEmailLinking(),
-		AllowedEmailDomains: item.GetAllowedEmailDomains(),
-		RequiredClaims:      toDomainIdentityProviderRequiredClaims(item.GetRequiredClaims()),
-		SyncEmail:           item.GetSyncEmail(),
-		SyncFullName:        item.GetSyncFullName(),
-		SyncRole:            item.GetSyncRole(),
-		DepartmentClaimKey:  item.GetDepartmentClaimKey(),
-		RoleClaimKey:        item.GetRoleClaimKey(),
-		DefaultRoleID:       item.GetDefaultRoleId(),
-		RoleMappings:        toDomainIdentityProviderRoleMappings(item.GetRoleMappings()),
-		Status:              grpcdbshared.ToPortsEntityStatus(item.GetStatus()),
-		CreatedAt:           grpcdbshared.TsToTime(item.GetCreatedAt()),
-		UpdatedAt:           grpcdbshared.TsToTime(item.GetUpdatedAt()),
+		ID:                    item.GetId(),
+		ProviderKey:           item.GetProviderKey(),
+		Name:                  item.GetName(),
+		Type:                  item.GetProviderType(),
+		IssuerURL:             item.GetIssuerUrl(),
+		ClientID:              item.GetClientId(),
+		ClientSecret:          item.GetClientSecret(),
+		RedirectURL:           item.GetRedirectUrl(),
+		Scopes:                item.GetScopes(),
+		AllowEmailLinking:     item.GetAllowEmailLinking(),
+		AllowedEmailDomains:   item.GetAllowedEmailDomains(),
+		RequiredClaims:        toDomainIdentityProviderRequiredClaims(item.GetRequiredClaims()),
+		SyncEmail:             item.GetSyncEmail(),
+		SyncFullName:          item.GetSyncFullName(),
+		SyncRole:              item.GetSyncRole(),
+		DepartmentClaimKey:    item.GetDepartmentClaimKey(),
+		RoleClaimKey:          item.GetRoleClaimKey(),
+		DefaultRoleID:         item.GetDefaultRoleId(),
+		RoleMappings:          toDomainIdentityProviderRoleMappings(item.GetRoleMappings()),
+		Status:                grpcdbshared.ToPortsEntityStatus(item.GetStatus()),
+		MetadataOnly:          item.GetMetadataOnly(),
+		LastTestAt:            grpcdbshared.TsToTime(item.GetLastTestAt()),
+		LastTestSuccess:       item.GetLastTestSuccess(),
+		LastTestMessage:       item.GetLastTestMessage(),
+		CredentialUnavailable: item.GetCredentialUnavailable(),
+		CreatedAt:             grpcdbshared.TsToTime(item.GetCreatedAt()),
+		UpdatedAt:             grpcdbshared.TsToTime(item.GetUpdatedAt()),
 	}
 }
 

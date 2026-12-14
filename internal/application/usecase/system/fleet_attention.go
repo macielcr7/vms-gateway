@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"errors"
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	cameraentity "github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/camera"
@@ -10,6 +11,7 @@ import (
 	alertentity "github.com/macielcr7/vms-gateway/internal/domain/entity/system/alert"
 	"github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
 	alertrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/system/alert"
+	fleetrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/system/fleet_inventory"
 )
 
 const (
@@ -43,9 +45,6 @@ type FleetAttentionCamera struct {
 }
 
 func (u Usecase) ListFleetAttention(ctx context.Context, rctx requestcontext.RequestContext, limit uint32) (FleetAttention, error) {
-	if u.Dvrs == nil || u.Cameras == nil || u.Alerts == nil {
-		return FleetAttention{}, interfaces.ErrUnavailable
-	}
 	if limit == 0 {
 		limit = defaultFleetAttentionLimit
 	}
@@ -53,6 +52,15 @@ func (u Usecase) ListFleetAttention(ctx context.Context, rctx requestcontext.Req
 		return FleetAttention{}, interfaces.ErrInvalidArgument
 	}
 
+	if u.FleetInventory != nil {
+		batch, err := u.fleetAttentionBatch(ctx, rctx, limit)
+		if !errors.Is(err, fleetrepo.ErrUnsupported) {
+			return batch, err
+		}
+	}
+	if u.Dvrs == nil || u.Cameras == nil || u.Alerts == nil {
+		return FleetAttention{}, interfaces.ErrUnavailable
+	}
 	dvrs, err := u.listAttentionDvrs(ctx, rctx, limit)
 	if err != nil {
 		return FleetAttention{}, err
@@ -67,6 +75,38 @@ func (u Usecase) ListFleetAttention(ctx context.Context, rctx requestcontext.Req
 		Dvrs:    dvrs,
 		Cameras: cameras,
 	}, nil
+}
+
+func (u Usecase) fleetAttentionBatch(ctx context.Context, rctx requestcontext.RequestContext, limit uint32) (FleetAttention, error) {
+	f := fleetrepo.Filter{DeviceType: "dvr", Limit: limit, AttentionOnly: true, OfflineFirst: true, SkipTotal: true}
+	dvrs, _, err := u.FleetInventory.ListFleetInventory(ctx, rctx, f)
+	if err != nil {
+		return FleetAttention{}, err
+	}
+	f.DeviceType = "camera"
+	cameras, _, err := u.FleetInventory.ListFleetInventory(ctx, rctx, f)
+	if err != nil {
+		return FleetAttention{}, err
+	}
+	out := FleetAttention{Dvrs: make([]FleetAttentionDvr, 0, len(dvrs)), Cameras: make([]FleetAttentionCamera, 0, len(cameras))}
+	for _, item := range dvrs {
+		c := item.Catalog
+		out.Dvrs = append(out.Dvrs, FleetAttentionDvr{
+			ID: c.ResourceID, Name: c.Name, Status: dvrentity.DvrStatus(c.Status), LastAlert: item.LastAlert,
+			Manufacturer: fleetString(c.Manufacturer), Model: fleetString(c.Model), SerialNumber: fleetString(c.SerialNumber),
+		})
+	}
+	for _, item := range cameras {
+		c := item.Catalog
+		if c.DvrID == nil || c.Channel == nil {
+			return FleetAttention{}, interfaces.ErrUnavailable
+		}
+		out.Cameras = append(out.Cameras, FleetAttentionCamera{
+			ID: c.ResourceID, Name: c.Name, Status: cameraentity.CameraStatus(c.Status), LastAlert: item.LastAlert,
+			DvrID: *c.DvrID, Channel: *c.Channel, Model: fleetString(c.Model),
+		})
+	}
+	return out, nil
 }
 
 func (u Usecase) listAttentionDvrs(ctx context.Context, rctx requestcontext.RequestContext, limit uint32) ([]FleetAttentionDvr, error) {

@@ -28,6 +28,7 @@ type recordingCreateCall struct {
 }
 
 type recordingUpdateCall struct {
+	duration        *uint64
 	recordingID     uint64
 	status          string
 	message         string
@@ -126,12 +127,35 @@ func (s *recordingStatusRepoSpy) GetRecording(_ context.Context, _ requestcontex
 	return rec, nil
 }
 
-func (s *recordingStatusRepoSpy) UpdateRecordingStatus(_ context.Context, _ requestcontext.RequestContext, recordingID uint64, status, message, sourceFrameRate string) error {
+func (s *recordingStatusRepoSpy) ReserveRecordingContinuation(ctx context.Context, rctx requestcontext.RequestContext, id uint64, _ uint32) (recordingrepo.ContinuationReservation, error) {
+	source := s.recordings[id]
+	if source.ReplacementRecordingID != 0 {
+		return recordingrepo.ContinuationReservation{Recording: s.recordings[source.ReplacementRecordingID], Message: "already_recovered"}, nil
+	}
+	rec, err := s.CreateRecording(ctx, rctx, source.DvrID, source.CameraID, source.UserID, source.RecordingType,
+		s.createResp.StartTime, source.EndTime, s.createResp.DurationSeconds, "")
+	if err != nil {
+		return recordingrepo.ContinuationReservation{}, err
+	}
+	rec.Status = "pending"
+	rec.RootRecordingID = source.ID
+	rec.ContinuationGeneration = 1
+	s.recordings[rec.ID] = rec
+	_ = s.SetReplacementRecording(ctx, rctx, source.ID, rec.ID)
+	return recordingrepo.ContinuationReservation{Recording: rec, Claimed: true, RemainingSeconds: rec.DurationSeconds}, nil
+}
+
+func (s *recordingStatusRepoSpy) UpdateRecordingContinuation(context.Context, requestcontext.RequestContext, uint64, uint64, string, string, string, string, *uint64) (bool, bool, error) {
+	panic("not used")
+}
+
+func (s *recordingStatusRepoSpy) UpdateRecordingStatus(_ context.Context, _ requestcontext.RequestContext, recordingID uint64, status, message, sourceFrameRate string, duration *uint64) error {
 	s.updateCalls = append(s.updateCalls, recordingUpdateCall{
 		recordingID:     recordingID,
 		status:          status,
 		message:         message,
 		sourceFrameRate: sourceFrameRate,
+		duration:        duration,
 	})
 	if s.recordings == nil {
 		s.recordings = map[uint64]recordingentity.Recording{}
@@ -245,13 +269,15 @@ func TestCompleteRecording_InvalidArgument(t *testing.T) {
 }
 
 func TestCompleteRecording_Success(t *testing.T) {
+	captured := uint64(59321)
 	repo := &recordingStatusRepoSpy{}
 	u := Usecase{Recordings: repo}
 
 	err := u.CompleteRecording(context.Background(), requestcontext.RequestContext{}, CompleteRecordingInput{
-		RecordingID:     77,
-		Status:          " COMPLETED ",
-		SourceFrameRate: "30000/1001",
+		RecordingID:        77,
+		Status:             " COMPLETED ",
+		SourceFrameRate:    "30000/1001",
+		CapturedDurationMS: &captured,
 	})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
@@ -267,6 +293,9 @@ func TestCompleteRecording_Success(t *testing.T) {
 	}
 	if repo.updateCalls[0].message != "" {
 		t.Fatalf("message=%q want empty", repo.updateCalls[0].message)
+	}
+	if got := repo.updateCalls[0].duration; got == nil || *got != captured {
+		t.Fatal("missing measured duration")
 	}
 	if repo.updateCalls[0].sourceFrameRate != "30000/1001" {
 		t.Fatalf("sourceFrameRate=%q want 30000/1001", repo.updateCalls[0].sourceFrameRate)
@@ -368,7 +397,7 @@ func TestCompleteRecording_FailedInterruptedAutoContinueCreatesReplacementSegmen
 				Status:        "processing",
 			},
 		},
-		createResp: recordingentity.Recording{ID: 88, FilePath: "media/recordings/recovery-88.dav"},
+		createResp: recordingentity.Recording{ID: 88, FilePath: "media/recordings/recovery-88.dav", StartTime: now, DurationSeconds: 90},
 	}
 	engine := &recordingEngineSpy{accepted: true}
 	u := Usecase{
@@ -398,14 +427,11 @@ func TestCompleteRecording_FailedInterruptedAutoContinueCreatesReplacementSegmen
 	if !repo.createCalls[0].start.Equal(now) {
 		t.Fatalf("start=%v want %v", repo.createCalls[0].start, now)
 	}
-	if len(repo.updateCalls) != 2 {
-		t.Fatalf("updateCalls=%d want 2", len(repo.updateCalls))
+	if len(repo.updateCalls) != 1 {
+		t.Fatalf("updateCalls=%d want only the original callback", len(repo.updateCalls))
 	}
 	if repo.updateCalls[0].recordingID != 77 || repo.updateCalls[0].status != terminalStatusFailed {
 		t.Fatalf("first update=%+v", repo.updateCalls[0])
-	}
-	if repo.updateCalls[1].recordingID != 88 || repo.updateCalls[1].status != "processing" {
-		t.Fatalf("second update=%+v", repo.updateCalls[1])
 	}
 	if engine.startRecordCalls != 1 {
 		t.Fatalf("startRecordCalls=%d want 1", engine.startRecordCalls)
@@ -415,6 +441,9 @@ func TestCompleteRecording_FailedInterruptedAutoContinueCreatesReplacementSegmen
 	}
 	if engine.startRecordInput.DurationSeconds != 90 {
 		t.Fatalf("engine duration=%d want 90", engine.startRecordInput.DurationSeconds)
+	}
+	if engine.startRecordInput.ContinuationGeneration != 1 || !engine.startRecordInput.ScheduledEnd.Equal(now.Add(90*time.Second)) {
+		t.Fatalf("unexpected engine continuation: %+v", engine.startRecordInput)
 	}
 	if len(repo.linkCalls) != 1 {
 		t.Fatalf("linkCalls=%d want 1", len(repo.linkCalls))
@@ -483,6 +512,7 @@ func TestCompleteRecording_FailedInterruptedAutoContinueSkipsDuplicateCallback(t
 				EndTime:                time.Date(2026, 3, 12, 15, 1, 30, 0, time.UTC),
 				RecordingType:          recordingentity.RecordingTypeManual,
 			},
+			88: {ID: 88, Status: "processing", ContinuationGeneration: 1},
 		},
 	}
 	engine := &recordingEngineSpy{accepted: true}

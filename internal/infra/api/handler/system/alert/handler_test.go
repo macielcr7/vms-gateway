@@ -48,7 +48,7 @@ type authSessionRepoStub struct {
 
 var _ authsessionrepo.Repository = authSessionRepoStub{}
 
-func (s authSessionRepoStub) CreateSession(context.Context, requestcontext.RequestContext, uint64, string, time.Time, string, string) (uint64, error) {
+func (s authSessionRepoStub) CreateSession(context.Context, requestcontext.RequestContext, uint64, uint64, string, time.Time, string, string) (uint64, error) {
 	panic("not used")
 }
 

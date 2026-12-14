@@ -161,20 +161,23 @@ func (u Usecase) DownloadTime(ctx context.Context, rctx requestcontext.RequestCo
 		}
 
 		accepted, msg, _, err := u.Engine.DownloadReplay(cameraCtx, rctx, interfaces.DownloadReplayInput{
-			Dvr:             dvrRuntime,
-			CameraID:        cam.ID,
-			Channel:         cam.Channel,
-			StreamType:      cam.StreamType,
-			Start:           it.TimeRange.Start.UTC(),
-			End:             it.TimeRange.End.UTC(),
-			FilePath:        rs.FilePath,
-			ReplaySessionID: rs.ID,
+			Dvr:               dvrRuntime,
+			CameraID:          cam.ID,
+			Channel:           cam.Channel,
+			StreamType:        cam.StreamType,
+			Start:             it.TimeRange.Start.UTC(),
+			End:               it.TimeRange.End.UTC(),
+			FilePath:          rs.FilePath,
+			ReplaySessionID:   rs.ID,
+			CaptureGeneration: rs.CaptureGeneration,
 		})
-		if err != nil || !accepted {
+		if err != nil {
+			// A transport error does not prove the Engine failed to start.
+			setResult(cam.ID, CameraOperationResult{Status: "error", Message: err.Error(), ReplaySessionID: rs.ID})
+			return
+		}
+		if !accepted {
 			failMsg := msg
-			if err != nil {
-				failMsg = err.Error()
-			}
 			if statusErr := u.writeReplayStatus(cameraCtx, rctx, rs.ID, "failed", failMsg); statusErr != nil {
 				failMsg += "; status_update_failed"
 			}

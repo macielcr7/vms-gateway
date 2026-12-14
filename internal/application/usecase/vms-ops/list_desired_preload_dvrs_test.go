@@ -81,4 +81,9 @@ func TestListDesiredPreloadDvrs_FiltersAndSortsActiveRuntimeDvrs(t *testing.T) {
 	if out[1].Manufacturer != dvr.ManufacturerDahua {
 		t.Fatalf("expected normalized manufacturer, got %+v", out[1])
 	}
+	u.AutomaticDVRIDs = map[uint64]bool{2: true}
+	selected, err := u.ListDesiredPreloadDvrs(t.Context(), requestcontext.RequestContext{})
+	if err != nil || len(selected) != 1 || selected[0].ID != 2 {
+		t.Fatalf("unexpected filtered preload: count=%d err=%v", len(selected), err)
+	}
 }

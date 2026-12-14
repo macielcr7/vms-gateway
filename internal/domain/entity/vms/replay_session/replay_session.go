@@ -14,5 +14,7 @@ type ReplaySession struct {
 	SourceFrameRate      string
 	ConversionStatus     string
 	ConversionGeneration uint64
+	CaptureGeneration    uint64
 	Mp4FilePath          string
+	Mp4DurationSeconds   *float32
 }

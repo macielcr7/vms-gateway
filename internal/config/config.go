@@ -15,6 +15,7 @@ const (
 )
 
 type Config struct {
+	AutomaticDVRIDs                map[uint64]bool
 	Port                           int
 	LogLevel                       string
 	HTTPMaxBodyBytes               int
@@ -79,39 +80,42 @@ type Config struct {
 	HTTPStack                      string
 	EngineCallbackSecret           string
 
-	// RBAC cache TTL (seconds).
+	// RBAC cache TTL (seconds). Documentado em `docs/security/rbac.md`.
 	RbacCacheTTLSeconds int
 	RbacCacheMaxEntries int
 
 	// JWT config (MVP). Segredos reais só em prod via Secret.
-	JwtSecret                    string
-	JwtPreviousSecret            string
-	JwtPreviousSecretAcceptUntil time.Time
-	AccessTokenTTLSeconds        int
-	RefreshTokenTTLSeconds       int
-	AuthAccessCookieName         string
-	AuthRefreshCookieName        string
-	AuthCookieDomain             string
-	AuthCookiePath               string
-	AuthCookieSecure             bool
-	AuthCookieSameSite           string
-	AuthLockoutEnabled           bool
-	AuthLockoutThreshold         int
-	AuthLockoutWindowSec         int
-	AuthLockoutBaseSec           int
-	AuthLockoutMaxSec            int
-	AuthSSOOIDCEnabled           bool
-	AuthSSOOIDCProviderID        string
-	AuthSSOOIDCProviderName      string
-	AuthSSOOIDCIssuerURL         string
-	AuthSSOOIDCClientID          string
-	AuthSSOOIDCClientSecret      string
-	AuthSSOOIDCRedirectURL       string
-	AuthSSOOIDCScopes            []string
-	AuthSSOStateCookieName       string
-	AuthSSOStateTTLSeconds       int
+	JwtSecret                      string
+	JwtPreviousSecret              string
+	JwtPreviousSecretAcceptUntil   time.Time
+	AccessTokenTTLSeconds          int
+	RefreshTokenTTLSeconds         int
+	AuthAccessCookieName           string
+	AuthRefreshCookieName          string
+	AuthCookieDomain               string
+	AuthCookiePath                 string
+	AuthCookieSecure               bool
+	AuthCookieSameSite             string
+	AuthLockoutEnabled             bool
+	AuthLockoutThreshold           int
+	AuthLockoutWindowSec           int
+	AuthLockoutBaseSec             int
+	AuthLockoutMaxSec              int
+	AuthSSOOIDCEnabled             bool
+	AuthSSOOIDCProviderID          string
+	AuthSSOOIDCProviderName        string
+	AuthSSOOIDCIssuerURL           string
+	AuthSSOOIDCClientID            string
+	AuthSSOOIDCClientSecret        string
+	AuthSSOOIDCRedirectURL         string
+	AuthSSOOIDCScopes              []string
+	AuthSSOOIDCAllowedEmailDomains []string
+	AuthSSOOIDCTrustedHosts        []string
+	AuthSSOPublicOrigin            string
+	AuthSSOStateCookieName         string
+	AuthSSOStateTTLSeconds         int
 
-	// Rate limiting.
+	// Rate limiting (MVP). Documentado em `services/vms-gateway/README.md`.
 	RateLimitEnabled       bool
 	RateLimitRpsPublic     int
 	RateLimitBurstPublic   int
@@ -154,15 +158,17 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	jwtSecret := os.Getenv("JWT_SECRET")
-	if strings.TrimSpace(jwtSecret) == "" {
-		return Config{}, fmt.Errorf("JWT_SECRET is required and must not be blank")
+	var automatic map[uint64]bool
+	if raw := strings.TrimSpace(os.Getenv("VMS_AUTOMATIC_DVR_IDS")); raw != "" {
+		automatic = make(map[uint64]bool)
+		for _, part := range strings.Split(raw, ",") {
+			id, err := strconv.ParseUint(strings.TrimSpace(part), 10, 64)
+			if err != nil || id == 0 {
+				return Config{}, fmt.Errorf("VMS_AUTOMATIC_DVR_IDS requires comma-separated positive DVR IDs")
+			}
+			automatic[id] = true
+		}
 	}
-	engineCallbackSecret := os.Getenv("ENGINE_CALLBACK_SECRET")
-	if strings.TrimSpace(engineCallbackSecret) == "" {
-		return Config{}, fmt.Errorf("ENGINE_CALLBACK_SECRET is required and must not be blank")
-	}
-
 	jwtPreviousSecret := envString("JWT_SECRET_PREVIOUS", "")
 	jwtPreviousSecretAcceptUntil, err := envRFC3339Time("JWT_SECRET_PREVIOUS_ACCEPT_UNTIL")
 	if err != nil {
@@ -177,10 +183,11 @@ func Load() (Config, error) {
 
 	liveStreamPlayerURLSecret := strings.TrimSpace(envString("LIVE_STREAM_PLAYER_URL_SECRET", ""))
 	if liveStreamPlayerURLSecret == "" {
-		liveStreamPlayerURLSecret = jwtSecret
+		liveStreamPlayerURLSecret = envString("JWT_SECRET", "dev-change-me")
 	}
 
 	return Config{
+		AutomaticDVRIDs:                      automatic,
 		Port:                                 envInt("PORT", 8080),
 		LogLevel:                             envString("LOG_LEVEL", "info"),
 		HTTPMaxBodyBytes:                     envInt("HTTP_MAX_BODY_BYTES", DefaultHTTPMaxBodyBytes),
@@ -224,7 +231,7 @@ func Load() (Config, error) {
 		LivePlayerFrameAncestors:             envListRaw("LIVE_PLAYER_FRAME_ANCESTORS"),
 		DatabaseGRPCAddr:                     envString("DATABASE_GRPC_ADDR", "vms-database:50051"),
 		EngineGRPCAddr:                       envString("ENGINE_GRPC_ADDR", "vms-engine:50052"),
-		RabbitMQURL:                          strings.TrimSpace(os.Getenv("RABBITMQ_URL")),
+		RabbitMQURL:                          envString("RABBITMQ_URL", "amqp://guest:guest@rabbitmq:5672/"),
 		RabbitMQReconnectDelay:               envDuration("RABBITMQ_RECONNECT_DELAY", 2*time.Second),
 		EngineRoutingMode:                    envString("ENGINE_ROUTING_MODE", "single"),
 		EngineRoutingHashVersion:             envString("ENGINE_ROUTING_HASH_VERSION", "fnv1a-v1"),
@@ -243,10 +250,10 @@ func Load() (Config, error) {
 		EngineConflictAlertCooldownSec:       envInt("ENGINE_CONFLICT_ALERT_COOLDOWN_SECONDS", 300),
 		CheckEngineReady:                     envBool("CHECK_ENGINE_READY", false),
 		HTTPStack:                            envString("HTTP_STACK", "gin"),
-		EngineCallbackSecret:                 engineCallbackSecret,
+		EngineCallbackSecret:                 envString("ENGINE_CALLBACK_SECRET", "dev-engine-callback-secret"),
 		RbacCacheTTLSeconds:                  envInt("RBAC_CACHE_TTL_SECONDS", 300),
 		RbacCacheMaxEntries:                  envPositiveInt("RBAC_CACHE_MAX_ENTRIES", 1024),
-		JwtSecret:                            jwtSecret,
+		JwtSecret:                            envString("JWT_SECRET", "dev-change-me"),
 		JwtPreviousSecret:                    jwtPreviousSecret,
 		JwtPreviousSecretAcceptUntil:         jwtPreviousSecretAcceptUntil,
 		AccessTokenTTLSeconds:                envInt("ACCESS_TOKEN_TTL_SECONDS", 900),
@@ -270,6 +277,9 @@ func Load() (Config, error) {
 		AuthSSOOIDCClientSecret:              envString("AUTH_SSO_OIDC_CLIENT_SECRET", ""),
 		AuthSSOOIDCRedirectURL:               envString("AUTH_SSO_OIDC_REDIRECT_URL", ""),
 		AuthSSOOIDCScopes:                    envListRaw("AUTH_SSO_OIDC_SCOPES"),
+		AuthSSOOIDCAllowedEmailDomains:       envListRaw("AUTH_SSO_OIDC_ALLOWED_EMAIL_DOMAINS"),
+		AuthSSOOIDCTrustedHosts:              envListRaw("AUTH_SSO_OIDC_TRUSTED_HOSTS"),
+		AuthSSOPublicOrigin:                  envString("AUTH_SSO_PUBLIC_ORIGIN", ""),
 		AuthSSOStateCookieName:               envString("AUTH_SSO_STATE_COOKIE_NAME", "vms_admin_sso_state"),
 		AuthSSOStateTTLSeconds:               envInt("AUTH_SSO_STATE_TTL_SECONDS", 300),
 		RateLimitEnabled:                     envBool("RATE_LIMIT_ENABLED", true),
@@ -288,7 +298,7 @@ func Load() (Config, error) {
 		IdempotencyWriteTimeout:              envPositiveDuration("IDEMPOTENCY_WRITE_TIMEOUT", 2*time.Second),
 		OpTimeoutPerCameraSeconds:            envInt("VMS_OP_TIMEOUT_PER_CAMERA_SECONDS", 10),
 		OpTimeoutGlobalSeconds:               envInt("VMS_OP_TIMEOUT_GLOBAL_SECONDS", 30),
-		OpTimeoutLiveStartSeconds:            envInt("VMS_OP_TIMEOUT_LIVE_START_SECONDS", 3),
+		OpTimeoutLiveStartSeconds:            envPositiveInt("VMS_OP_TIMEOUT_LIVE_START_SECONDS", 8),
 		BatchWorkers:                         envPositiveInt("VMS_BATCH_WORKERS", 8),
 		BatchStartLimit:                      envPositiveInt("VMS_BATCH_START_LIMIT", 32),
 		BatchControlLimit:                    envPositiveInt("VMS_BATCH_CONTROL_LIMIT", 8),

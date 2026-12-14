@@ -119,8 +119,13 @@ func registerOperationalRoutes(r *gin.Engine, mw middleware.Middlewares, cfg con
 	}))))
 
 	r.POST("/internal/v1/engine/recordings/complete", internalEngineCallbacks.PostInternalV1EngineRecordingsComplete)
+	r.POST("/internal/v1/engine/recordings/continuations/complete", internalEngineCallbacks.PostInternalV1EngineRecordingsComplete)
 	r.POST("/internal/v1/engine/replays/complete", internalEngineCallbacks.PostInternalV1EngineReplaysComplete)
+	r.POST("/internal/v1/engine/replays/attempts/complete", internalEngineCallbacks.PostInternalV1EngineReplaysComplete)
 	r.POST("/internal/v1/engine/alerts/upsert", internalEngineCallbacks.PostInternalV1EngineAlertsUpsert)
+	r.POST("/internal/v1/engine/video-quality", internalEngineCallbacks.PostInternalV1EngineVideoQuality)
+	r.POST("/internal/v1/engine/connectivity", internalEngineCallbacks.PostInternalV1EngineConnectivity)
+	r.POST("/internal/v1/engine/storage", internalEngineCallbacks.PostInternalV1EngineStorage)
 	r.GET("/internal/v1/engine/live-producers/desired", internalEngineCallbacks.GetInternalV1EngineLiveProducersDesired)
 	r.GET("/internal/v1/engine/preload-dvrs/desired", internalEngineCallbacks.GetInternalV1EnginePreloadDvrsDesired)
 	r.GET("/internal/v1/engine/drain-config", internalEngineCallbacks.GetInternalV1EngineDrainConfig)

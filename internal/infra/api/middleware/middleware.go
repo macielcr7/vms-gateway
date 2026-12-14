@@ -466,13 +466,22 @@ func (m Middlewares) auth(routeName string, unauthorizedFallback http.Handler) f
 				WriteError(w, http.StatusServiceUnavailable, "unavailable", "session dependency unavailable", nil)
 				return
 			}
-			if !activeSession.IsActive || (!activeSession.ExpiresAt.IsZero() && activeSession.ExpiresAt.Before(now)) || activeSession.UserID != sess.UserID {
+			if !activeSession.IsActive || (!activeSession.ExpiresAt.IsZero() && !activeSession.ExpiresAt.After(now)) ||
+				activeSession.UserID != sess.UserID || activeSession.SessionID != sess.SessionID {
 				unauthorized("invalid token")
 				return
 			}
 			if activeSession.RoleID == syndicRoleID && activeSession.CondominiumID == 0 {
 				unauthorized("invalid token")
 				return
+			}
+			if activeSession.ForcePasswordChange {
+				switch routeName {
+				case "auth.me.get", "auth.me.password.change", "auth.logout":
+				default:
+					WriteError(w, http.StatusForbidden, "password_change_required", "password change required", nil)
+					return
+				}
 			}
 
 			ctx := context.WithValue(r.Context(), ctxKeyUserID, activeSession.UserID)

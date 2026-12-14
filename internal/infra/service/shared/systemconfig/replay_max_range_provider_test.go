@@ -12,6 +12,7 @@ import (
 )
 
 type fakeSystemClient struct {
+	systempb.VmsDatabaseSystemServiceClient
 	resp *systempb.GetSystemConfigValueResponse
 	err  error
 
@@ -185,4 +186,12 @@ func TestReplayMaxRangeProvider_CachesFallbackOnError(t *testing.T) {
 	if client.calls != 1 {
 		t.Fatalf("calls=%d, want %d", client.calls, 1)
 	}
+}
+
+func (f *fakeSystemClient) ReportDeviceConnectivity(context.Context, *systempb.ReportDeviceConnectivityRequest, ...grpc.CallOption) (*systempb.ReportDeviceConnectivityResponse, error) {
+	return &systempb.ReportDeviceConnectivityResponse{}, nil
+}
+
+func (f *fakeSystemClient) ReportDeviceVideoQuality(context.Context, *systempb.ReportDeviceConnectivityRequest, ...grpc.CallOption) (*systempb.ReportDeviceConnectivityResponse, error) {
+	return &systempb.ReportDeviceConnectivityResponse{}, nil
 }

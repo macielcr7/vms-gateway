@@ -47,7 +47,10 @@ func (h Handler) GetV1VmsReplays(c *gin.Context, params openapi.GetV1VmsReplaysP
 			return 0, nil, httpErr
 		}
 
-		filter := replaysessionrepo.ListFilter{Query: p.Query}
+		if httpErr := vmsshared.ValidateMediaWindowQuery(r.URL.Query()); httpErr != nil {
+			return 0, nil, httpErr
+		}
+		filter := replaysessionrepo.ListFilter{Query: p.Query, From: params.From, To: params.To}
 		if params.DvrId != nil {
 			if httpErr := shared.ValidateStruct(struct {
 				DvrID int64 `json:"dvr_id" valid:"required~must be greater than 0,positive"`
@@ -360,14 +363,15 @@ func (h Handler) PostV1VmsReplaysRecover(c *gin.Context) {
 
 func toOpenAPIReplaySession(item replaysession.ReplaySession) openapi.ReplaySession {
 	output := openapi.ReplaySession{
-		Id:               int64(item.ID),
-		DvrId:            int64(item.DvrID),
-		CameraId:         int64(item.CameraID),
-		UserId:           int64(item.UserID),
-		StartTime:        item.StartTime,
-		EndTime:          item.EndTime,
-		Status:           normalizeReplayStatusForAPI(item.Status),
-		ConversionStatus: normalizeReplayConversionStatusForAPI(item.ConversionStatus),
+		Mp4DurationSeconds: item.Mp4DurationSeconds,
+		Id:                 int64(item.ID),
+		DvrId:              int64(item.DvrID),
+		CameraId:           int64(item.CameraID),
+		UserId:             int64(item.UserID),
+		StartTime:          item.StartTime,
+		EndTime:            item.EndTime,
+		Status:             normalizeReplayStatusForAPI(item.Status),
+		ConversionStatus:   normalizeReplayConversionStatusForAPI(item.ConversionStatus),
 	}
 	if effective := effectiveReplayFilePath(item); effective != "" {
 		output.FilePath = &effective

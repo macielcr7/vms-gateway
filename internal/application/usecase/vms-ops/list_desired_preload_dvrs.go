@@ -20,6 +20,10 @@ func (u Usecase) ListDesiredPreloadDvrs(ctx context.Context, rctx requestcontext
 	ctx = withTimeout(ctx, u.GlobalTimeout)
 	defer func() { cancelTimeout(ctx) }()
 
+	suspended, err := u.preloadSuspensions(ctx, rctx)
+	if err != nil {
+		return nil, err
+	}
 	page := uint32(1)
 	out := make([]dvrentity.Dvr, 0)
 
@@ -36,6 +40,12 @@ func (u Usecase) ListDesiredPreloadDvrs(ctx context.Context, rctx requestcontext
 		}
 
 		for _, listedDvr := range dvrs {
+			if u.AutomaticDVRIDs != nil && !u.AutomaticDVRIDs[listedDvr.ID] {
+				continue
+			}
+			if blockedAt, ok := suspended[listedDvr.ID]; ok && !listedDvr.UpdatedAt.After(blockedAt) {
+				continue
+			}
 			if listedDvr.Status == dvrentity.DvrStatusOffline || listedDvr.Status == dvrentity.DvrStatusInactive {
 				continue
 			}

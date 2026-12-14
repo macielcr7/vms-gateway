@@ -17,6 +17,10 @@ import (
 )
 
 type fakeSystemAlertClient struct {
+	systempb.VmsDatabaseSystemServiceClient
+	qualityReq       *systempb.ReportDeviceConnectivityRequest
+	connectivityReq  *systempb.ReportDeviceConnectivityRequest
+	storageReq       *systempb.ReportDeviceStorageRequest
 	upsertResp       *systempb.UpsertSystemAlertResponse
 	listResp         *systempb.ListSystemAlertsResponse
 	eventListResp    *systempb.ListSystemEventsResponse
@@ -33,6 +37,16 @@ type fakeSystemAlertClient struct {
 	eventAckReq      *systempb.AcknowledgeSystemEventRequest
 	resolveReq       *systempb.ResolveSystemAlertRequest
 	eventResolveReq  *systempb.ResolveSystemEventRequest
+}
+
+func (f *fakeSystemAlertClient) ReportDeviceConnectivity(_ context.Context, req *systempb.ReportDeviceConnectivityRequest, _ ...grpc.CallOption) (*systempb.ReportDeviceConnectivityResponse, error) {
+	f.connectivityReq = req
+	return &systempb.ReportDeviceConnectivityResponse{ResolvedCount: 1}, nil
+}
+
+func (f *fakeSystemAlertClient) ReportDeviceStorage(_ context.Context, req *systempb.ReportDeviceStorageRequest, _ ...grpc.CallOption) (*systempb.ReportDeviceStorageResponse, error) {
+	f.storageReq = req
+	return &systempb.ReportDeviceStorageResponse{ResolvedCount: 3}, nil
 }
 
 func (f *fakeSystemAlertClient) GetSystemConfigValue(context.Context, *systempb.GetSystemConfigValueRequest, ...grpc.CallOption) (*systempb.GetSystemConfigValueResponse, error) {
@@ -352,4 +366,9 @@ func TestRepository_ListAndMutateEvents_MapResponses(t *testing.T) {
 	if !resolveUpdated || resolveItem.State != evententity.StateResolved || resolveItem.ResolvedAt == nil {
 		t.Fatalf("resolveItem=%+v updated=%v", resolveItem, resolveUpdated)
 	}
+}
+
+func (f *fakeSystemAlertClient) ReportDeviceVideoQuality(_ context.Context, req *systempb.ReportDeviceConnectivityRequest, _ ...grpc.CallOption) (*systempb.ReportDeviceConnectivityResponse, error) {
+	f.qualityReq = req
+	return &systempb.ReportDeviceConnectivityResponse{}, nil
 }

@@ -48,12 +48,3 @@ func TestRemainingRecordingSeconds_RoundsUp(t *testing.T) {
 		t.Fatalf("remainingRecordingSeconds=%d", got)
 	}
 }
-
-func TestNormalizedRecordingType_FallsBackToManual(t *testing.T) {
-	if got := normalizedRecordingType(recordingentity.RecordingTypeScheduled); got != recordingentity.RecordingTypeScheduled {
-		t.Fatalf("got=%q", got)
-	}
-	if got := normalizedRecordingType(recordingentity.RecordingTypeUnspecified); got != recordingentity.RecordingTypeManual {
-		t.Fatalf("got=%q", got)
-	}
-}

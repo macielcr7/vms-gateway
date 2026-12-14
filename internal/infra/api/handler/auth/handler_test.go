@@ -15,10 +15,14 @@ import (
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	authuc "github.com/macielcr7/vms-gateway/internal/application/usecase/auth"
+	iamuc "github.com/macielcr7/vms-gateway/internal/application/usecase/iam"
 	"github.com/macielcr7/vms-gateway/internal/config"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
+	authuser "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/auth_user"
 	sessionentity "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/session"
+	iamuser "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/user"
 	sessionrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/auth/session"
+	userrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/iam/user"
 	handlershared "github.com/macielcr7/vms-gateway/internal/infra/api/handler/shared"
 	"github.com/macielcr7/vms-gateway/internal/infra/service/shared/authjwt"
 )
@@ -161,6 +165,111 @@ func (r *logoutSessionRepo) LogoutSession(_ context.Context, _ requestcontext.Re
 	}
 	r.session.IsActive = false
 	return true, nil
+}
+
+type forcedPasswordRepo struct {
+	logoutSessionRepo
+	userrepo.Repository
+	userReads int
+}
+
+func (r *forcedPasswordRepo) AuthenticateUser(context.Context, requestcontext.RequestContext, string, string) (authuser.AuthUser, error) {
+	return authuser.AuthUser{UserID: 7, RoleID: 1, ForcePasswordChange: true, AuthGeneration: 9}, nil
+}
+
+func (r *forcedPasswordRepo) CreateSession(_ context.Context, _ requestcontext.RequestContext, userID, generation uint64, hash string, expiresAt time.Time, _, _ string) (uint64, error) {
+	if userID != 7 || generation != 9 {
+		return 0, interfaces.ErrUnauthorized
+	}
+	r.session = sessionentity.Session{SessionID: 42, UserID: 7, RoleID: 1, IsActive: true, ExpiresAt: expiresAt, ForcePasswordChange: true}
+	r.refreshHash = hash
+	return 42, nil
+}
+
+func (r *forcedPasswordRepo) GetUser(_ context.Context, _ requestcontext.RequestContext, id uint64) (iamuser.User, error) {
+	r.userReads++
+	return iamuser.User{ID: id, Email: "operator@example.test", RoleID: 1, ForcePasswordChange: true}, nil
+}
+
+func (r *forcedPasswordRepo) UpdateUser(_ context.Context, _ requestcontext.RequestContext, id uint64, patch iamuser.UserPatch) (iamuser.User, error) {
+	if id != 7 || patch.PasswordSessionID != 42 || patch.ForcePasswordChange == nil || *patch.ForcePasswordChange || patch.Password == nil {
+		return iamuser.User{}, interfaces.ErrInvalidArgument
+	}
+	r.session.IsActive = false
+	return iamuser.User{ID: id, Email: "operator@example.test", RoleID: 1}, nil
+}
+
+func TestForcedPasswordLoginAndSession(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, action := range []string{"password", "logout"} {
+		t.Run(action, func(t *testing.T) {
+			repo := &forcedPasswordRepo{}
+			cfg := config.Config{AuthAccessCookieName: "access", AuthRefreshCookieName: "refresh", AccessTokenTTLSeconds: 60, RefreshTokenTTLSeconds: 600}
+			signer := authjwt.HS256Service{Secret: []byte("fixture-signing-secret")}
+			ctx := handlershared.NewContext(cfg, handlershared.Dependencies{
+				TokenVerifier: signer, AuthSessions: repo,
+				AuthUC: authuc.Usecase{AuthUsers: repo, Sessions: repo, TokenSigner: signer, AccessTTL: time.Minute, RefreshTTL: 10 * time.Minute},
+				IamUC:  iamuc.Usecase{Users: repo},
+			})
+			h := New(ctx)
+			router := gin.New()
+			router.POST("/v1/auth/login", h.PostV1AuthLogin)
+			router.POST("/v1/auth/refresh", h.PostV1AuthRefresh)
+			router.GET("/v1/auth/me", h.GetV1AuthMe)
+			router.PATCH("/v1/auth/me/password", h.PatchV1AuthMePassword)
+			router.POST("/v1/auth/logout", h.PostV1AuthLogout)
+			router.GET("/v1/private", gin.WrapH(ctx.Mw.WrapAuth("private", "", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))))
+			var cookies []*http.Cookie
+			call := func(method, path, body string, want int) *httptest.ResponseRecorder {
+				t.Helper()
+				req := httptest.NewRequest(method, path, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				for _, cookie := range cookies {
+					req.AddCookie(cookie)
+				}
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				if rec.Code != want {
+					t.Fatalf("%s: got %d, want %d", path, rec.Code, want)
+				}
+				if want == http.StatusForbidden && (!strings.Contains(rec.Body.String(), "password_change_required") || len(rec.Result().Cookies()) != 0) {
+					t.Fatal("expected a restricted response without new cookies")
+				}
+				return rec
+			}
+			cookies = call("POST", "/v1/auth/login", `{"username":"operator","password":"fixture"}`, 200).Result().Cookies()
+			if len(cookies) != 2 {
+				t.Fatal("login should open a restricted session")
+			}
+			call("GET", "/v1/private", "", 403)
+			call("POST", "/v1/auth/refresh", "", 403)
+			if repo.userReads != 0 {
+				t.Fatal("protected routes and refresh must use the current session alone")
+			}
+			body := call("GET", "/v1/auth/me", "", 200).Body.String()
+			if !strings.Contains(body, `"force_password_change":true`) || strings.Contains(body, "permissions") {
+				t.Fatalf("unexpected restricted profile %s", body)
+			}
+			var end *httptest.ResponseRecorder
+			if action == "password" {
+				end = call("PATCH", "/v1/auth/me/password", `{"password":"changed"}`, 200)
+			} else {
+				end = call("POST", "/v1/auth/logout", "", 204)
+			}
+			if repo.userReads != 1 || repo.session.IsActive || len(end.Result().Cookies()) != 2 {
+				t.Fatal("session should end without another user lookup")
+			}
+			for _, c := range end.Result().Cookies() {
+				if c.Value != "" || c.MaxAge >= 0 {
+					t.Fatal("stale cookie left behind")
+				}
+			}
+			call("GET", "/v1/auth/me", "", 401)
+			call("POST", "/v1/auth/refresh", "", 401)
+		})
+	}
 }
 
 func TestLoginRequestDTO_Normalize(t *testing.T) {
@@ -362,7 +471,7 @@ func (r *refreshRaceRepo) GetSessionByRefreshTokenHash(_ context.Context, _ requ
 	if hash != r.currentHash {
 		return sessionentity.Session{}, interfaces.ErrNotFound
 	}
-	return sessionentity.Session{SessionID: 42, UserID: 7, RoleID: 1, IsActive: true}, nil
+	return sessionentity.Session{SessionID: 42, UserID: 7, RoleID: 1, IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
 func (r *refreshRaceRepo) RotateSessionRefreshTokenIfCurrent(ctx context.Context, _ requestcontext.RequestContext, sessionID uint64, expectedHash, refreshHash string, _ time.Time) (bool, error) {

@@ -92,6 +92,7 @@ func (r *Repository) UpdateUser(ctx context.Context, rctx requestcontext.Request
 	req.Username = patch.Username
 	req.Email = patch.Email
 	req.Password = patch.Password
+	req.PasswordSessionId = patch.PasswordSessionID
 	req.FullName = patch.FullName
 	req.RoleId = patch.RoleID
 	req.CondominiumId = patch.CondominiumID
@@ -112,7 +113,7 @@ func (r *Repository) UpdateUser(ctx context.Context, rctx requestcontext.Request
 	if u == nil {
 		return user.User{}, fmt.Errorf("missing user in response")
 	}
-	return r.GetUser(ctx, rctx, u.Id)
+	return toDomainUser(u), nil
 }
 
 func (r *Repository) DeleteUser(ctx context.Context, rctx requestcontext.RequestContext, userID uint64) (bool, error) {
@@ -141,6 +142,7 @@ func toDomainUser(u *iampb.User) user.User {
 		LastLogin:           grpcdbshared.TsToTime(u.LastLogin),
 		PasswordChangedAt:   grpcdbshared.TsToTime(u.PasswordChangedAt),
 		ForcePasswordChange: u.ForcePasswordChange,
+		AuthGeneration:      u.GetAuthGeneration(),
 		CreatedAt:           grpcdbshared.TsToTime(u.CreatedAt),
 		UpdatedAt:           grpcdbshared.TsToTime(u.UpdatedAt),
 	}

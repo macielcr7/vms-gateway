@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	cameratype "github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/camera"
@@ -12,6 +13,7 @@ import (
 	domainpagination "github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
 	livestreamsessionrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/live_stream_session"
 	grpcdbshared "github.com/macielcr7/vms-gateway/internal/infra/repository/shared/grpcdb"
+	"github.com/macielcr7/vms-gateway/internal/infra/service/shared/grpcmeta"
 	commonpb "github.com/macielcr7/vms-proto-go/gen/common"
 	mediapb "github.com/macielcr7/vms-proto-go/gen/database/media"
 	"google.golang.org/grpc/codes"
@@ -39,8 +41,10 @@ func (r *Repository) CreateLiveStreamSession(ctx context.Context, rctx requestco
 		req.StreamId = &streamID
 	}
 
+	started := time.Now()
 	resp, err := r.client.Media.CreateLiveStreamSession(ctx, req)
 	if err != nil {
+		grpcmeta.LogLiveDeadline(ctx, "create_session", started, err)
 		return livestreamsessionentity.LiveStreamSession{}, grpcdbshared.MapGRPCError(err)
 	}
 	if resp.GetLiveStreamSession() == nil {
@@ -50,6 +54,7 @@ func (r *Repository) CreateLiveStreamSession(ctx context.Context, rctx requestco
 }
 
 func (r *Repository) ListLiveStreamSessions(ctx context.Context, rctx requestcontext.RequestContext, p domainpagination.Pagination, filter livestreamsessionrepo.ListFilter) ([]livestreamsessionentity.LiveStreamSession, domainpagination.Meta, error) {
+	started := time.Now()
 	resp, err := r.client.Media.ListLiveStreamSessions(ctx, &mediapb.ListLiveStreamSessionsRequest{
 		Context:    grpcdbshared.ToCommonRequestContext(rctx),
 		Page:       p.Page,
@@ -59,6 +64,7 @@ func (r *Repository) ListLiveStreamSessions(ctx context.Context, rctx requestcon
 		OnlyActive: filter.OnlyActive,
 	})
 	if err != nil {
+		grpcmeta.LogLiveDeadline(ctx, "load_session_state", started, err)
 		return nil, domainpagination.Meta{}, grpcdbshared.MapGRPCError(err)
 	}
 
@@ -94,8 +100,10 @@ func (r *Repository) RenewLiveStreamSession(ctx context.Context, rctx requestcon
 		req.StreamId = streamID
 	}
 
+	started := time.Now()
 	resp, err := r.client.Media.RenewLiveStreamSession(ctx, req)
 	if err != nil {
+		grpcmeta.LogLiveDeadline(ctx, "renew_session", started, err)
 		return livestreamsessionentity.LiveStreamSession{}, grpcdbshared.MapGRPCError(err)
 	}
 	if resp.GetLiveStreamSession() == nil {
@@ -116,8 +124,10 @@ func (r *Repository) UpdateLiveStreamSessionStreamState(ctx context.Context, rct
 		req.SwitchedAt = timestamppb.New(patch.SwitchedAt)
 	}
 
+	started := time.Now()
 	resp, err := r.client.Media.UpdateLiveStreamSessionStreamState(ctx, req)
 	if err != nil {
+		grpcmeta.LogLiveDeadline(ctx, "persist_session", started, err)
 		return livestreamsessionentity.LiveStreamSession{}, grpcdbshared.MapGRPCError(err)
 	}
 	if resp.GetLiveStreamSession() == nil {
@@ -190,11 +200,13 @@ func (r *Repository) DeferExpiredLiveStreamSession(ctx context.Context, rctx req
 }
 
 func (r *Repository) CountActiveLiveStreamSessionsByCamera(ctx context.Context, rctx requestcontext.RequestContext, cameraID uint64) (uint32, error) {
+	started := time.Now()
 	resp, err := r.client.Media.CountActiveLiveStreamSessionsByCamera(ctx, &mediapb.CountActiveLiveStreamSessionsByCameraRequest{
 		Context:  grpcdbshared.ToCommonRequestContext(rctx),
 		CameraId: cameraID,
 	})
 	if err != nil {
+		grpcmeta.LogLiveDeadline(ctx, "count_sessions", started, err)
 		return 0, grpcdbshared.MapGRPCError(err)
 	}
 	return resp.GetActiveSessions(), nil

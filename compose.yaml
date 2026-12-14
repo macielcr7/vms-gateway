@@ -1,5 +1,5 @@
 x-database-context: &database-context
-  context: https://github.com/macielcr7/vms-database.git#a8ba7aad55e7da18cf228e89d1d866d275c2911a
+  context: https://github.com/macielcr7/vms-database.git#v0.3.0
 
 services:
   mysql:
@@ -100,7 +100,7 @@ services:
   vms-convert:
     profiles: [convert]
     build:
-      context: https://github.com/macielcr7/vms-convert.git#99644c94daf355d54690845ca6d685fe9d87e38e
+      context: https://github.com/macielcr7/vms-convert.git#v0.3.0
       target: runtime
       args:
         GOPROXY: ${VMS_CONVERT_BUILD_GOPROXY:-https://proxy.golang.org,direct}

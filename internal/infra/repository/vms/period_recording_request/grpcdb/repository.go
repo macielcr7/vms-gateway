@@ -2,10 +2,12 @@ package grpcdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	periodrecordingrequestentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/period_recording_request"
 	domainpagination "github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
@@ -77,6 +79,7 @@ func mapEntity(item *mediapb.PeriodRecording) (periodrecordingrequestentity.Peri
 		ReleaseAt:       grpcdbshared.TsToTime(item.GetReleaseAt()),
 		Status:          toPortsStatus(item.GetStatus()),
 		StatusMessage:   strings.TrimSpace(item.GetStatusMessage()),
+		MediaState:      item.GetMediaState(),
 		ReplaySessionID: item.GetReplaySessionId(),
 	}, nil
 }
@@ -89,6 +92,8 @@ func (r *Repository) ListPeriodRecordingRequests(ctx context.Context, rctx reque
 
 	resp, err := r.client.Media.ListPeriodRecordings(ctx, &mediapb.ListPeriodRecordingsRequest{
 		Context:  grpcdbshared.ToCommonRequestContext(rctx),
+		From:     grpcdbshared.TimeToTsOptional(filter.From),
+		To:       grpcdbshared.TimeToTsOptional(filter.To),
 		Page:     p.Page,
 		PerPage:  p.PerPage,
 		Sort:     p.Sort,
@@ -103,6 +108,9 @@ func (r *Repository) ListPeriodRecordingRequests(ctx context.Context, rctx reque
 		return nil, domainpagination.Meta{}, grpcdbshared.MapGRPCError(err)
 	}
 
+	if (filter.From != nil || filter.To != nil) && !resp.GetTimeWindowApplied() {
+		return nil, domainpagination.Meta{}, interfaces.ErrUnavailable
+	}
 	items := make([]periodrecordingrequestentity.PeriodRecordingRequest, 0, len(resp.GetItems()))
 	for _, item := range resp.GetItems() {
 		mapped, mapErr := mapEntity(item)
@@ -115,7 +123,21 @@ func (r *Repository) ListPeriodRecordingRequests(ctx context.Context, rctx reque
 	return items, domainpagination.Meta{Page: resp.GetPage(), PerPage: resp.GetPerPage(), Total: resp.GetTotal()}, nil
 }
 
-func (r *Repository) CreatePeriodRecordingRequest(ctx context.Context, rctx requestcontext.RequestContext, dvrID, cameraID, userID uint64, start, end, releaseAt time.Time) (periodrecordingrequestentity.PeriodRecordingRequest, error) {
+func (r *Repository) CreatePeriodRecordingRequest(ctx context.Context, rctx requestcontext.RequestContext, dvrID, cameraID, userID uint64, start, end, releaseAt time.Time, assisted bool) (periodrecordingrequestentity.PeriodRecordingRequest, error) {
+	if assisted {
+		resp, err := r.client.Media.CreateTimelineRecovery(ctx, &mediapb.CreateTimelineRecoveryRequest{
+			Context: grpcdbshared.ToCommonRequestContext(rctx), DvrId: dvrID, CameraId: cameraID, UserId: userID,
+			StartTime: timestamppb.New(start.UTC()), EndTime: timestamppb.New(end.UTC()),
+		})
+		if err != nil {
+			mapped := grpcdbshared.MapGRPCError(err)
+			if errors.Is(mapped, interfaces.ErrNotImplemented) {
+				mapped = interfaces.ErrUnavailable
+			}
+			return periodrecordingrequestentity.PeriodRecordingRequest{}, mapped
+		}
+		return mapEntity(resp.GetPeriodRecording())
+	}
 	resp, err := r.client.Media.CreatePeriodRecording(ctx, &mediapb.CreatePeriodRecordingRequest{
 		Context:   grpcdbshared.ToCommonRequestContext(rctx),
 		DvrId:     dvrID,

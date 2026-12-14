@@ -6,6 +6,7 @@ type UserPatch struct {
 	Username            *string
 	Email               *string
 	Password            *string
+	PasswordSessionID   uint64
 	FullName            *string
 	RoleID              *uint64
 	CondominiumID       *uint64

@@ -93,6 +93,10 @@ func (u Usecase) SwitchLiveStream(ctx context.Context, rctx requestcontext.Reque
 		out.Message = "streaming_disabled"
 		return out, nil
 	}
+	if reason == "auto_grid" && cam.ContinuousStreamEnabled {
+		out.Message = "blocked_by_continuous_stream"
+		return out, nil
+	}
 	if blocked, err := u.liveStreamSwitchBlockedByRecording(ctx, rctx, cam.ID); err != nil {
 		return SwitchLiveStreamOutput{}, err
 	} else if blocked {
@@ -127,6 +131,16 @@ func (u Usecase) SwitchLiveStream(ctx context.Context, rctx requestcontext.Reque
 		return out, nil
 	}
 
+	if reason == "auto_grid" {
+		active, err := u.LiveStreamSessions.CountActiveLiveStreamSessionsByCamera(ctx, rctx, cam.ID)
+		if err != nil {
+			return SwitchLiveStreamOutput{}, err
+		}
+		if active != 1 {
+			out.Message = "blocked_by_shared_stream"
+			return out, nil
+		}
+	}
 	accepted, message, streamID, err := u.Engine.StartLive(ctx, rctx, interfaces.StartLiveInput{
 		Dvr:        dvrRuntime,
 		CameraID:   cam.ID,
@@ -137,6 +151,9 @@ func (u Usecase) SwitchLiveStream(ctx context.Context, rctx requestcontext.Reque
 		return SwitchLiveStreamOutput{}, err
 	}
 	if !accepted {
+		if reason == "auto_grid" && ctx.Err() == nil && canFallbackLiveProfile(message) {
+			u.rollbackLiveStreamSwitch(ctx, rctx, dvrRuntime, cam, currentStreamType, "fallback_start_failed", nil)
+		}
 		if message == "" {
 			message = "not_accepted"
 		}

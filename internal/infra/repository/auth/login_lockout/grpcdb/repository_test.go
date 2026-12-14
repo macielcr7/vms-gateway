@@ -48,6 +48,10 @@ func (f *fakeAuthClient) ClearLoginLockoutState(_ context.Context, in *authpb.Cl
 	f.clearReq = in
 	return &authpb.ClearLoginLockoutStateResponse{}, nil
 }
+func (f *fakeAuthClient) CreateSessionForGeneration(context.Context, *authpb.CreateSessionForGenerationRequest, ...grpc.CallOption) (*authpb.CreateSessionForGenerationResponse, error) {
+	return nil, nil
+}
+
 func (f *fakeAuthClient) CreateSession(context.Context, *authpb.CreateSessionRequest, ...grpc.CallOption) (*authpb.CreateSessionResponse, error) {
 	return nil, nil
 }
@@ -73,6 +77,9 @@ func (f *fakeAuthClient) CreateUserActivityLog(context.Context, *authpb.CreateUs
 	return nil, nil
 }
 func (f *fakeAuthClient) ListUserActivityLogs(context.Context, *authpb.ListUserActivityLogsRequest, ...grpc.CallOption) (*authpb.ListUserActivityLogsResponse, error) {
+	return nil, nil
+}
+func (f *fakeAuthClient) ListUserActivityLogsPage(context.Context, *authpb.ListUserActivityLogsPageRequest, ...grpc.CallOption) (*authpb.ListUserActivityLogsPageResponse, error) {
 	return nil, nil
 }
 func (f *fakeAuthClient) CountUserActivityLogs(context.Context, *authpb.CountUserActivityLogsRequest, ...grpc.CallOption) (*authpb.CountUserActivityLogsResponse, error) {

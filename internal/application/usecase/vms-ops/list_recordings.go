@@ -11,6 +11,9 @@ import (
 )
 
 func (u Usecase) ListRecordings(ctx context.Context, rctx requestcontext.RequestContext, p pagination.Pagination, filter recordingrepo.ListFilter) ([]recordingentity.Recording, pagination.Meta, error) {
+	if !validMediaWindow(filter.CameraID, filter.From, filter.To) {
+		return nil, pagination.Meta{}, interfaces.ErrInvalidArgument
+	}
 	if u.Recordings == nil {
 		return nil, pagination.Meta{}, interfaces.ErrUnavailable
 	}
