@@ -12,6 +12,17 @@ import (
 )
 
 func (u Usecase) CreatePeriodRecordingRequest(ctx context.Context, rctx requestcontext.RequestContext, dvrID, cameraID, userID uint64, startTime, endTime time.Time) (periodrecordingrequestentity.PeriodRecordingRequest, error) {
+	return u.reservePeriod(ctx, rctx, dvrID, cameraID, userID, startTime, endTime, false)
+}
+
+func (u Usecase) CreateTimelineRecovery(ctx context.Context, rctx requestcontext.RequestContext, dvrID, cameraID, userID uint64, startTime, endTime time.Time) (periodrecordingrequestentity.PeriodRecordingRequest, error) {
+	if endTime.After(time.Now()) || startTime.Nanosecond() != 0 || endTime.Nanosecond() != 0 || endTime.Sub(startTime) > 24*time.Hour {
+		return periodrecordingrequestentity.PeriodRecordingRequest{}, interfaces.ErrInvalidArgument
+	}
+	return u.reservePeriod(ctx, rctx, dvrID, cameraID, userID, startTime, endTime, true)
+}
+
+func (u Usecase) reservePeriod(ctx context.Context, rctx requestcontext.RequestContext, dvrID, cameraID, userID uint64, startTime, endTime time.Time, assisted bool) (periodrecordingrequestentity.PeriodRecordingRequest, error) {
 	if u.Dvrs == nil || u.Cameras == nil || u.PeriodRecordingRequests == nil {
 		return periodrecordingrequestentity.PeriodRecordingRequest{}, interfaces.ErrUnavailable
 	}
@@ -56,5 +67,5 @@ func (u Usecase) CreatePeriodRecordingRequest(ctx context.Context, rctx requestc
 	}
 
 	releaseAt := endTime.Add(59 * time.Second)
-	return u.PeriodRecordingRequests.CreatePeriodRecordingRequest(ctx, rctx, dvrID, cameraID, userID, startTime, endTime, releaseAt)
+	return u.PeriodRecordingRequests.CreatePeriodRecordingRequest(ctx, rctx, dvrID, cameraID, userID, startTime, endTime, releaseAt, assisted)
 }

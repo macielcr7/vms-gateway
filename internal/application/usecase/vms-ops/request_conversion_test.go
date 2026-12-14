@@ -44,7 +44,7 @@ func (s *recordingRepoStub) GetRecording(_ context.Context, _ requestcontext.Req
 	item.ConversionStatus = "queued"
 	return item, nil
 }
-func (s *recordingRepoStub) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string) error {
+func (s *recordingRepoStub) UpdateRecordingStatus(context.Context, requestcontext.RequestContext, uint64, string, string, string, *uint64) error {
 	panic("unexpected call")
 }
 func (s *recordingRepoStub) SetReplacementRecording(context.Context, requestcontext.RequestContext, uint64, uint64) error {

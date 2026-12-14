@@ -36,6 +36,8 @@ func WithIdempotencyRoute(r *http.Request, pattern string, targets map[string]st
 type IdempotencyPolicy struct {
 	AuthorizeReplay func(r *http.Request, body json.RawMessage) *HTTPError
 	OneTimeResponse bool
+	// TransactionalReceipt means a successful handler has committed its own receipt.
+	TransactionalReceipt bool
 }
 
 // Idempotent deduplicates a command after authentication and route authorization.
@@ -85,6 +87,8 @@ func IdempotentWithPolicy(cfg config.Config, repo idempotencykeyrepo.Repository,
 		switch st {
 		case idempotencykeyrepo.AcquireStatusAlreadyCompleted:
 			return replayIdempotentResponse(r, policy, cached)
+		case idempotencykeyrepo.AcquireStatusOutcomeUnknown:
+			return 0, nil, &HTTPError{Status: http.StatusConflict, Code: "idempotency_outcome_unknown", Message: "previous execution has no confirmed outcome"}
 		case idempotencykeyrepo.AcquireStatusHashMismatch:
 			return 0, nil, &HTTPError{Status: http.StatusConflict, Code: "conflict", Message: "idempotency key reused with different payload"}
 		case idempotencykeyrepo.AcquireStatusAlreadyInProgress:
@@ -95,7 +99,20 @@ func IdempotentWithPolicy(cfg config.Config, repo idempotencykeyrepo.Repository,
 			return 0, nil, &HTTPError{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "idempotency status unknown"}
 		}
 
+		// Persist the start before the handler can commit an effect.
+		if err := repo.BeginIdempotencyExecution(r.Context(), rctx, scope, key); err != nil {
+			return 0, nil, &HTTPError{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "idempotency execution could not start"}
+		}
+		if policy.TransactionalReceipt {
+			r = r.WithContext(idempotencykeyrepo.WithExecution(r.Context(), idempotencykeyrepo.Execution{
+				Scope: scope, Key: key, OwnerToken: rctx.RequestID,
+			}))
+		}
+
 		status, resp, httpErr := next(r)
+		if policy.TransactionalReceipt && httpErr == nil && status >= 200 && status < 300 {
+			return status, resp, nil
+		}
 		var finalResp any
 		if httpErr != nil {
 			status = httpErr.Status
@@ -108,24 +125,18 @@ func IdempotentWithPolicy(cfg config.Config, repo idempotencykeyrepo.Repository,
 		}
 
 		env, ok := wrapIdempotencyEnvelope(status, finalResp)
+		if !ok {
+			slog.Warn("idempotency response could not be captured", "operation", operation, "request_id", rctx.RequestID)
+			return status, resp, httpErr
+		}
 		timeout := cfg.IdempotencyWriteTimeout
 		if timeout <= 0 {
 			timeout = 2 * time.Second
 		}
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
 		defer cancel()
-		if !ok {
-			if err := repo.FailIdempotencyKey(writeCtx, rctx, scope, key, "failed to capture response json"); err != nil {
-				slog.Warn("idempotency state update failed", "operation", operation, "request_id", rctx.RequestID)
-			}
-			return status, resp, httpErr
-		}
-
-		if err := repo.CompleteIdempotencyKey(writeCtx, rctx, scope, key, env); err != nil {
+		if err := repo.CompleteIdempotencyKey(writeCtx, rctx, scope, key, env, status >= http.StatusInternalServerError); err != nil {
 			slog.Warn("idempotency completion failed", "operation", operation, "request_id", rctx.RequestID)
-			if writeCtx.Err() == nil {
-				_ = repo.FailIdempotencyKey(writeCtx, rctx, scope, key, "failed to complete idempotency key")
-			}
 		}
 
 		return status, resp, httpErr
@@ -175,7 +186,8 @@ func replayIdempotentResponse(r *http.Request, policy IdempotencyPolicy, cached 
 			return 0, nil, httpErr
 		}
 	}
-	if policy.OneTimeResponse {
+	receipt, _ := cached[idempotencykeyrepo.ServiceAccountSecretIssued].(bool)
+	if policy.OneTimeResponse || (policy.TransactionalReceipt && receipt) {
 		if success {
 			return 0, nil, &HTTPError{Status: http.StatusConflict, Code: "secret_already_issued", Message: "client secret was issued with the original response"}
 		}

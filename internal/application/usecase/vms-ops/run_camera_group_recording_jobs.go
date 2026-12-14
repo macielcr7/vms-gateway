@@ -8,6 +8,7 @@ import (
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	bulkjobentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/bulk_operation_job"
+	cameragroupentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/camera_group"
 	bulkjobrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/bulk_operation_job"
 )
 
@@ -48,7 +49,7 @@ func (u Usecase) RunCameraGroupRecordingScheduleJob(
 		return bulkjobentity.Job{}, interfaces.ErrInvalidArgument
 	}
 
-	job, _, err := u.startCameraGroupBulkOperationJob(ctx, rctx, bulkOperationKindCameraGroupRecordingSchedule, groupID, func(total uint32) any {
+	job, group, err := u.startCameraGroupBulkOperationJob(ctx, rctx, bulkOperationKindCameraGroupRecordingSchedule, groupID, func(total uint32) any {
 		return cameraGroupRecordingScheduleJobPayload{
 			GroupID:         groupID,
 			ScheduleName:    params.ScheduleName,
@@ -77,7 +78,7 @@ func (u Usecase) RunCameraGroupRecordingScheduleJob(
 		"status":         params.Status,
 	})
 
-	result, err := u.ApplyCameraGroupRecordingSchedule(ctx, rctx, groupID, params)
+	result, err := u.applyCameraGroupRecordingSchedule(ctx, rctx, group, params)
 	if err != nil {
 		if failErr := u.failBulkOperationJob(ctx, rctx, job.ID, err.Error()); failErr != nil {
 			return bulkjobentity.Job{}, failErr
@@ -85,12 +86,7 @@ func (u Usecase) RunCameraGroupRecordingScheduleJob(
 		return bulkjobentity.Job{}, err
 	}
 
-	if err := u.persistCameraGroupRecordingScheduleJobItems(ctx, rctx, job.ID, result); err != nil {
-		return bulkjobentity.Job{}, err
-	}
-
-	summary := fmt.Sprintf("%d criada(s), %d atualizada(s) e %d falha(s).", result.Created, result.Updated, result.Failed)
-	return u.completeBulkOperationJob(ctx, rctx, job.ID, result.Total, result.Created+result.Updated, result.Failed, summary)
+	return u.completeCameraGroupRecordingJob(ctx, rctx, job.ID, result)
 }
 
 func (u Usecase) RunCameraGroupRecordingProfileApplyJob(
@@ -106,7 +102,7 @@ func (u Usecase) RunCameraGroupRecordingProfileApplyJob(
 		return bulkjobentity.Job{}, interfaces.ErrInvalidArgument
 	}
 
-	job, _, err := u.startCameraGroupBulkOperationJob(ctx, rctx, bulkOperationKindCameraGroupRecordingProfile, groupID, func(total uint32) any {
+	job, group, err := u.startCameraGroupBulkOperationJob(ctx, rctx, bulkOperationKindCameraGroupRecordingProfile, groupID, func(total uint32) any {
 		return cameraGroupRecordingProfileJobPayload{
 			GroupID:         groupID,
 			ProfileID:       profileID,
@@ -121,7 +117,7 @@ func (u Usecase) RunCameraGroupRecordingProfileApplyJob(
 		"profile_id": profileID,
 	})
 
-	result, err := u.ApplyRecordingProfileToCameraGroup(ctx, rctx, groupID, profileID)
+	result, err := u.applyRecordingProfileToCameraGroup(ctx, rctx, groupID, profileID, &group)
 	if err != nil {
 		if failErr := u.failBulkOperationJob(ctx, rctx, job.ID, err.Error()); failErr != nil {
 			return bulkjobentity.Job{}, failErr
@@ -129,12 +125,7 @@ func (u Usecase) RunCameraGroupRecordingProfileApplyJob(
 		return bulkjobentity.Job{}, err
 	}
 
-	if err := u.persistCameraGroupRecordingScheduleJobItems(ctx, rctx, job.ID, result); err != nil {
-		return bulkjobentity.Job{}, err
-	}
-
-	summary := fmt.Sprintf("%d criada(s), %d atualizada(s) e %d falha(s).", result.Created, result.Updated, result.Failed)
-	return u.completeBulkOperationJob(ctx, rctx, job.ID, result.Total, result.Created+result.Updated, result.Failed, summary)
+	return u.completeCameraGroupRecordingJob(ctx, rctx, job.ID, result)
 }
 
 func (u Usecase) startCameraGroupBulkOperationJob(
@@ -143,19 +134,24 @@ func (u Usecase) startCameraGroupBulkOperationJob(
 	operationKind string,
 	groupID uint64,
 	payloadBuilder func(totalItems uint32) any,
-) (bulkjobentity.Job, []uint64, error) {
-	cameraIDs, err := u.resolveCameraGroupCameraIDs(ctx, rctx, groupID)
+) (bulkjobentity.Job, cameragroupentity.CameraGroup, error) {
+	group, err := u.GetVisibleCameraGroup(ctx, rctx, groupID)
 	if err != nil {
-		return bulkjobentity.Job{}, nil, err
+		return bulkjobentity.Job{}, cameragroupentity.CameraGroup{}, err
+	}
+	group.CameraIDs = uniqueCameraGroupCameraIDs(group.CameraIDs)
+	if len(group.CameraIDs) == 0 {
+		return bulkjobentity.Job{}, cameragroupentity.CameraGroup{}, interfaces.ErrNotFound
 	}
 
-	requestPayload, err := json.Marshal(payloadBuilder(uint32(len(cameraIDs))))
+	totalItems := uint32(len(group.CameraIDs))
+	requestPayload, err := json.Marshal(payloadBuilder(totalItems))
 	if err != nil {
-		return bulkjobentity.Job{}, nil, err
+		return bulkjobentity.Job{}, cameragroupentity.CameraGroup{}, err
 	}
 
-	items := make([]bulkjobrepo.CreateItemParams, 0, len(cameraIDs))
-	for _, cameraID := range cameraIDs {
+	items := make([]bulkjobrepo.CreateItemParams, 0, totalItems)
+	for _, cameraID := range group.CameraIDs {
 		items = append(items, bulkjobrepo.CreateItemParams{
 			ResourceKind: bulkOperationResourceKindCamera,
 			ResourceID:   cameraID,
@@ -170,20 +166,19 @@ func (u Usecase) startCameraGroupBulkOperationJob(
 		Items:          items,
 	})
 	if err != nil {
-		return bulkjobentity.Job{}, nil, err
+		return bulkjobentity.Job{}, cameragroupentity.CameraGroup{}, err
 	}
 
 	now := u.now()
-	totalItems := uint32(len(cameraIDs))
 	job, err = u.BulkOperationJobs.UpdateBulkOperationJob(ctx, rctx, job.ID, bulkjobrepo.UpdateParams{
 		Status:     stringPtr("running"),
 		StartedAt:  &now,
 		TotalItems: &totalItems,
 	})
 	if err != nil {
-		return bulkjobentity.Job{}, nil, err
+		return bulkjobentity.Job{}, cameragroupentity.CameraGroup{}, err
 	}
-	return job, cameraIDs, nil
+	return job, group, nil
 }
 
 func (u Usecase) failBulkOperationJob(
@@ -210,6 +205,7 @@ func (u Usecase) completeBulkOperationJob(
 	succeededItems uint32,
 	failedItems uint32,
 	statusMessage string,
+	includeItems bool,
 ) (bulkjobentity.Job, error) {
 	finalStatus := "completed"
 	if failedItems > 0 && succeededItems == 0 {
@@ -226,30 +222,37 @@ func (u Usecase) completeBulkOperationJob(
 		SucceededItems: &succeededItems,
 		FailedItems:    &failedItems,
 		CompletedAt:    &completedAt,
+		IncludeItems:   includeItems,
 	})
 }
 
-func (u Usecase) persistCameraGroupRecordingScheduleJobItems(
+func (u Usecase) completeCameraGroupRecordingJob(
 	ctx context.Context,
 	rctx requestcontext.RequestContext,
 	jobID uint64,
 	result CameraGroupRecordingScheduleBatchResult,
-) error {
-	processedAt := u.now()
+) (bulkjobentity.Job, error) {
+	items := make([]bulkjobrepo.ItemResult, 0, len(result.Items))
 	for _, item := range result.Items {
 		status := "completed"
 		if item.Status == "error" {
 			status = "failed"
 		}
-		if _, err := u.BulkOperationJobs.UpdateBulkOperationJobItem(ctx, rctx, jobID, bulkOperationResourceKindCamera, item.CameraID, bulkjobrepo.UpdateItemParams{
+		items = append(items, bulkjobrepo.ItemResult{
+			ResourceKind:  bulkOperationResourceKindCamera,
+			ResourceID:    item.CameraID,
 			Status:        status,
 			ResultMessage: toCameraGroupRecordingScheduleJobItemMessage(item),
-			ProcessedAt:   &processedAt,
-		}); err != nil {
-			return err
-		}
+		})
 	}
-	return nil
+	processedAt := u.now()
+	return u.BulkOperationJobs.CompleteBulkOperationJob(ctx, rctx, jobID, bulkjobrepo.CompleteParams{
+		Items:         items,
+		ProcessedAt:   processedAt,
+		CompletedAt:   u.now(),
+		StatusMessage: fmt.Sprintf("%d criada(s), %d atualizada(s) e %d falha(s).", result.Created, result.Updated, result.Failed),
+		IncludeItems:  true,
+	})
 }
 
 func toCameraGroupRecordingScheduleJobItemMessage(item CameraGroupRecordingScheduleBatchResultItem) string {

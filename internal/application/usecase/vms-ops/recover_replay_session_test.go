@@ -41,8 +41,23 @@ func (s replayRecoveryRepoSpy) UpdateReplaySessionStatus(ctx context.Context, rc
 	return s.updateFn(ctx, rctx, replaySessionID, status, conversionError)
 }
 
-func (s replayRecoveryRepoSpy) ResetReplaySessionForRecover(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64) error {
-	return s.resetFn(ctx, rctx, replaySessionID)
+func (s replayRecoveryRepoSpy) ReserveReplayRecovery(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID, generation uint64) (replaysessionentity.ReplaySession, bool, error) {
+	if err := s.resetFn(ctx, rctx, replaySessionID); err != nil {
+		return replaysessionentity.ReplaySession{}, false, err
+	}
+	attempt, err := s.getFn(ctx, rctx, replaySessionID)
+	attempt.Status = "pending"
+	attempt.ConversionStatus = "pending"
+	attempt.CaptureGeneration = generation + 1
+	attempt.FilePath = "replays/attempt_1/replay_55.dav"
+	return attempt, true, err
+}
+
+func (s replayRecoveryRepoSpy) UpdateReplayCapture(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID, generation uint64, status, message, _ string) (replaysessionrepo.CaptureResult, error) {
+	if generation != 1 {
+		return replaysessionrepo.CaptureResult{}, interfaces.ErrConflict
+	}
+	return replaysessionrepo.CaptureResult{Accepted: true, Changed: true}, s.updateFn(ctx, rctx, replaySessionID, status, message)
 }
 
 func TestRecoverReplaySession_ReopensFailedReplay(t *testing.T) {
@@ -115,8 +130,8 @@ func TestRecoverReplaySession_ReopensFailedReplay(t *testing.T) {
 				if !in.Start.Equal(sourceStart) || !in.End.Equal(sourceEnd) {
 					t.Fatalf("unexpected download range %v-%v", in.Start, in.End)
 				}
-				if in.FilePath != "replays/replay_55.dav" {
-					t.Fatalf("unexpected file_path=%q", in.FilePath)
+				if in.FilePath != "replays/attempt_1/replay_55.dav" || in.CaptureGeneration != 1 {
+					t.Fatalf("unexpected replay attempt: %+v", in)
 				}
 				return true, "", 0, nil
 			},

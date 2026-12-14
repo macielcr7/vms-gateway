@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +17,7 @@ import (
 	alertentity "github.com/macielcr7/vms-gateway/internal/domain/entity/system/alert"
 	devicehealthsnapshotentity "github.com/macielcr7/vms-gateway/internal/domain/entity/system/device_health_snapshot"
 	"github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
+	fleetrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/system/fleet_inventory"
 )
 
 type FleetInventoryDeviceType string
@@ -55,11 +58,15 @@ type FleetInventoryItem struct {
 	LatestSnapshot *devicehealthsnapshotentity.Snapshot
 }
 
-const fleetInventoryExportPageSize uint32 = 500
+const fleetInventoryExportPageSize uint32 = 100
 
 func (u Usecase) ListFleetInventory(ctx context.Context, rctx requestcontext.RequestContext, filter FleetInventoryFilter) (FleetInventory, error) {
-	if u.Dvrs == nil || u.Cameras == nil || u.Alerts == nil {
-		return FleetInventory{}, interfaces.ErrUnavailable
+	return u.listFleetPage(ctx, rctx, filter, nil)
+}
+
+func (u Usecase) listFleetPage(ctx context.Context, rctx requestcontext.RequestContext, filter FleetInventoryFilter, after *FleetInventoryItem) (FleetInventory, error) {
+	if err := ctx.Err(); err != nil {
+		return FleetInventory{}, err
 	}
 	capturedAt := time.Now().UTC()
 
@@ -69,6 +76,7 @@ func (u Usecase) ListFleetInventory(ctx context.Context, rctx requestcontext.Req
 	if filter.Pagination.PerPage == 0 {
 		filter.Pagination.PerPage = 20
 	}
+	filter.Pagination.PerPage = min(filter.Pagination.PerPage, fleetInventoryExportPageSize)
 	filter.Query = strings.TrimSpace(filter.Query)
 	filter.LastAlertSeverity = strings.TrimSpace(filter.LastAlertSeverity)
 	filter.LastAlertState = strings.TrimSpace(filter.LastAlertState)
@@ -93,6 +101,33 @@ func (u Usecase) ListFleetInventory(ctx context.Context, rctx requestcontext.Req
 		deviceType = FleetInventoryDeviceTypeDvr
 	}
 
+	if u.FleetInventory != nil {
+		status := strings.ToLower(strings.TrimSpace(filter.Status))
+		if filter.AttentionOnly || status == "unspecified" {
+			status = ""
+		}
+		if _, err := parseFleetInventoryDvrStatus(status); err != nil {
+			return FleetInventory{}, err
+		}
+		p := filter.Pagination
+		req := fleetrepo.Filter{
+			DeviceType: string(deviceType), Status: status, Query: filter.Query, AttentionOnly: filter.AttentionOnly,
+			WithAlert: filter.WithAlert, LastAlertSeverity: strings.ToLower(filter.LastAlertSeverity), LastAlertState: strings.ToLower(filter.LastAlertState),
+			Limit: p.PerPage, Offset: uint64(p.Page-1) * uint64(p.PerPage),
+		}
+		if after != nil {
+			req.AfterID, req.AfterStatus, req.Offset, req.SkipTotal = after.ID, after.Status, 0, true
+		}
+		page, err := u.fleetPageBatch(ctx, rctx, req, p.Page)
+		if !errors.Is(err, fleetrepo.ErrUnsupported) {
+			return page, err
+		}
+	}
+
+	// Rolling upgrades can temporarily route to a pre-batch database.
+	if u.Dvrs == nil || u.Cameras == nil || u.Alerts == nil {
+		return FleetInventory{}, interfaces.ErrUnavailable
+	}
 	switch deviceType {
 	case FleetInventoryDeviceTypeDvr:
 		if lastAlertFilter.Enabled() {
@@ -131,29 +166,45 @@ func (u Usecase) ListFleetInventory(ctx context.Context, rctx requestcontext.Req
 	}
 }
 
+func (u Usecase) fleetPageBatch(ctx context.Context, rctx requestcontext.RequestContext, req fleetrepo.Filter, page uint32) (FleetInventory, error) {
+	items, total, err := u.FleetInventory.ListFleetInventory(ctx, rctx, req)
+	if err != nil {
+		return FleetInventory{}, err
+	}
+	out := FleetInventory{Items: make([]FleetInventoryItem, 0, len(items)), Meta: pagination.Meta{Page: page, PerPage: req.Limit, Total: total}}
+	for i := range items {
+		c := &items[i].Catalog
+		snapshot := items[i].LatestSnapshot
+		if snapshot == nil {
+			snapshot = c
+		}
+		out.Items = append(out.Items, FleetInventoryItem{
+			ID: c.ResourceID, DeviceType: FleetInventoryDeviceType(c.ResourceType), Name: c.Name, Status: c.Status,
+			DvrID: c.DvrID, Channel: c.Channel, Manufacturer: c.Manufacturer, Model: c.Model, SerialNumber: c.SerialNumber,
+			UpdatedAt: items[i].UpdatedAt.UTC(), LastAlert: items[i].LastAlert, LatestSnapshot: snapshot,
+		})
+	}
+	return out, nil
+}
+
+// ExportFleetInventoryCSV preserves the in-process API. HTTP uses WriteFleetInventoryCSV.
 func (u Usecase) ExportFleetInventoryCSV(ctx context.Context, rctx requestcontext.RequestContext, filter FleetInventoryFilter) ([]byte, error) {
-	if u.Dvrs == nil || u.Cameras == nil || u.Alerts == nil {
-		return nil, interfaces.ErrUnavailable
+	var buf bytes.Buffer
+	if err := u.WriteFleetInventoryCSV(ctx, rctx, filter, &buf); err != nil {
+		return nil, err
 	}
+	return buf.Bytes(), nil
+}
 
+// WriteFleetInventoryCSV loads the first page before committing any bytes.
+func (u Usecase) WriteFleetInventoryCSV(ctx context.Context, rctx requestcontext.RequestContext, filter FleetInventoryFilter, dst io.Writer) error {
 	filter.Pagination = pagination.Pagination{Page: 1, PerPage: fleetInventoryExportPageSize}
-	allItems := make([]FleetInventoryItem, 0, fleetInventoryExportPageSize)
-
-	for {
-		out, err := u.ListFleetInventory(ctx, rctx, filter)
-		if err != nil {
-			return nil, err
-		}
-
-		allItems = append(allItems, out.Items...)
-		if len(allItems) >= int(out.Meta.Total) || len(out.Items) == 0 {
-			break
-		}
-		filter.Pagination.Page++
+	out, err := u.listFleetPage(ctx, rctx, filter, nil)
+	if err != nil {
+		return err
 	}
-
-	buffer := &bytes.Buffer{}
-	writer := csv.NewWriter(buffer)
+	total := out.Meta.Total
+	writer := csv.NewWriter(dst)
 	if err := writer.Write([]string{
 		"device_type",
 		"id",
@@ -174,52 +225,70 @@ func (u Usecase) ExportFleetInventoryCSV(ctx context.Context, rctx requestcontex
 		"snapshot_captured_at",
 		"snapshot_firmware_version",
 	}); err != nil {
-		return nil, err
+		return err
 	}
 
-	for _, item := range allItems {
-		record := []string{
-			string(item.DeviceType),
-			strconv.FormatUint(item.ID, 10),
-			item.Name,
-			item.Status,
-			uint64PtrToCSV(item.DvrID),
-			uint32PtrToCSV(item.Channel),
-			stringPtrToCSV(item.Manufacturer),
-			stringPtrToCSV(item.Model),
-			stringPtrToCSV(item.SerialNumber),
-			formatCSVTime(item.UpdatedAt),
-			"",
-			"",
-			"",
-			"",
-			"",
-			"",
-			"",
-			"",
+	var written uint64
+	for {
+		for _, item := range out.Items {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			record := []string{
+				string(item.DeviceType),
+				strconv.FormatUint(item.ID, 10),
+				item.Name,
+				item.Status,
+				uint64PtrToCSV(item.DvrID),
+				uint32PtrToCSV(item.Channel),
+				fleetString(item.Manufacturer),
+				fleetString(item.Model),
+				fleetString(item.SerialNumber),
+				formatCSVTime(item.UpdatedAt),
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+			}
+			if item.LastAlert != nil {
+				record[10] = item.LastAlert.AlertType
+				record[11] = string(item.LastAlert.Severity)
+				record[12] = item.LastAlert.Title
+				record[13] = item.LastAlert.Source
+				record[14] = formatCSVTime(item.LastAlert.UpdatedAt)
+			}
+			if item.LatestSnapshot != nil {
+				record[15] = string(item.LatestSnapshot.Source)
+				record[16] = formatCSVTime(item.LatestSnapshot.CapturedAt)
+				record[17] = fleetString(item.LatestSnapshot.FirmwareVersion)
+			}
+			if err := writer.Write(record); err != nil {
+				return err
+			}
+			written++
 		}
-		if item.LastAlert != nil {
-			record[10] = item.LastAlert.AlertType
-			record[11] = string(item.LastAlert.Severity)
-			record[12] = item.LastAlert.Title
-			record[13] = item.LastAlert.Source
-			record[14] = formatCSVTime(item.LastAlert.UpdatedAt)
-		}
-		if item.LatestSnapshot != nil {
-			record[15] = string(item.LatestSnapshot.Source)
-			record[16] = formatCSVTime(item.LatestSnapshot.CapturedAt)
-			record[17] = stringPtrToCSV(item.LatestSnapshot.FirmwareVersion)
-		}
-		if err := writer.Write(record); err != nil {
-			return nil, err
-		}
-	}
 
-	writer.Flush()
-	if err := writer.Error(); err != nil {
-		return nil, err
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		writer.Flush()
+		if err := writer.Error(); err != nil {
+			return err
+		}
+		if written >= total || len(out.Items) == 0 {
+			return nil
+		}
+		last := out.Items[len(out.Items)-1]
+		filter.Pagination.Page++
+		out, err = u.listFleetPage(ctx, rctx, filter, &last)
+		if err != nil {
+			return err
+		}
 	}
-	return buffer.Bytes(), nil
 }
 
 type fleetInventoryLastAlertFilter struct {
@@ -269,7 +338,7 @@ func (u Usecase) listFleetInventoryDvrsWithLastAlertFilter(
 	lastAlertFilter fleetInventoryLastAlertFilter,
 	capturedAt time.Time,
 ) (FleetInventory, error) {
-	offset := uint64((p.Page - 1) * p.PerPage)
+	offset := uint64(p.Page-1) * uint64(p.PerPage)
 	pageItems := make([]FleetInventoryItem, 0, p.PerPage)
 	var total uint64
 
@@ -397,7 +466,7 @@ func (u Usecase) listFleetInventoryCamerasWithLastAlertFilter(
 	lastAlertFilter fleetInventoryLastAlertFilter,
 	capturedAt time.Time,
 ) (FleetInventory, error) {
-	offset := uint64((p.Page - 1) * p.PerPage)
+	offset := uint64(p.Page-1) * uint64(p.PerPage)
 	pageItems := make([]FleetInventoryItem, 0, p.PerPage)
 	var total uint64
 
@@ -938,7 +1007,7 @@ func uint32PtrToCSV(value *uint32) string {
 	return strconv.FormatUint(uint64(*value), 10)
 }
 
-func stringPtrToCSV(value *string) string {
+func fleetString(value *string) string {
 	if value == nil {
 		return ""
 	}

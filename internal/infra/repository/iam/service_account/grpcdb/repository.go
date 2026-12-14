@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	serviceaccount "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/service_account"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/iam/status"
+	idempotency "github.com/macielcr7/vms-gateway/internal/domain/repository/idempotency/key"
 	domainpagination "github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
 	grpcdbshared "github.com/macielcr7/vms-gateway/internal/infra/repository/shared/grpcdb"
 	iampb "github.com/macielcr7/vms-proto-go/gen/database/iam"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 type Repository struct {
@@ -66,7 +70,7 @@ func (r *Repository) GetServiceAccount(ctx context.Context, rctx requestcontext.
 }
 
 func (r *Repository) CreateServiceAccount(ctx context.Context, rctx requestcontext.RequestContext, in serviceaccount.ServiceAccount, clientSecret string) (serviceaccount.ServiceAccount, error) {
-	resp, err := r.client.IAM.CreateServiceAccount(ctx, &iampb.CreateServiceAccountRequest{
+	req := &iampb.CreateServiceAccountRequest{
 		Context:      grpcdbshared.ToCommonRequestContext(rctx),
 		ClientId:     in.ClientID,
 		ClientSecret: clientSecret,
@@ -74,7 +78,13 @@ func (r *Repository) CreateServiceAccount(ctx context.Context, rctx requestconte
 		Description:  in.Description,
 		RoleId:       in.RoleID,
 		Status:       grpcdbshared.ToIamEntityStatus(in.Status),
-	})
+	}
+	if execution, ok := idempotency.ExecutionFromContext(ctx); ok {
+		return r.issueSecret(ctx, execution, &iampb.IssueServiceAccountSecretRequest{
+			Mutation: &iampb.IssueServiceAccountSecretRequest_Create{Create: req},
+		})
+	}
+	resp, err := r.client.IAM.CreateServiceAccount(ctx, req)
 	if err != nil {
 		return serviceaccount.ServiceAccount{}, grpcdbshared.MapGRPCError(err)
 	}
@@ -118,11 +128,32 @@ func (r *Repository) DeleteServiceAccount(ctx context.Context, rctx requestconte
 }
 
 func (r *Repository) RotateServiceAccountSecret(ctx context.Context, rctx requestcontext.RequestContext, serviceAccountID uint64, clientSecret string) (serviceaccount.ServiceAccount, error) {
-	resp, err := r.client.IAM.RotateServiceAccountSecret(ctx, &iampb.RotateServiceAccountSecretRequest{
+	req := &iampb.RotateServiceAccountSecretRequest{
 		Context:          grpcdbshared.ToCommonRequestContext(rctx),
 		ServiceAccountId: serviceAccountID,
 		ClientSecret:     clientSecret,
-	})
+	}
+	if execution, ok := idempotency.ExecutionFromContext(ctx); ok {
+		return r.issueSecret(ctx, execution, &iampb.IssueServiceAccountSecretRequest{
+			Mutation: &iampb.IssueServiceAccountSecretRequest_Rotate{Rotate: req},
+		})
+	}
+	resp, err := r.client.IAM.RotateServiceAccountSecret(ctx, req)
+	if err != nil {
+		return serviceaccount.ServiceAccount{}, grpcdbshared.MapGRPCError(err)
+	}
+	if resp.GetServiceAccount() == nil {
+		return serviceaccount.ServiceAccount{}, fmt.Errorf("missing service_account in response")
+	}
+	return toDomainServiceAccount(resp.GetServiceAccount()), nil
+}
+
+func (r *Repository) issueSecret(ctx context.Context, execution idempotency.Execution, req *iampb.IssueServiceAccountSecretRequest) (serviceaccount.ServiceAccount, error) {
+	req.Scope, req.IdempotencyKey, req.OwnerToken = execution.Scope, execution.Key, execution.OwnerToken
+	resp, err := r.client.IAM.IssueServiceAccountSecret(ctx, req)
+	if grpcstatus.Code(err) == codes.Unimplemented {
+		return serviceaccount.ServiceAccount{}, interfaces.ErrUnavailable
+	}
 	if err != nil {
 		return serviceaccount.ServiceAccount{}, grpcdbshared.MapGRPCError(err)
 	}

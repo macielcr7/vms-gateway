@@ -198,9 +198,12 @@ func (h Handler) GetV1AuthMe(c *gin.Context) {
 			return 0, nil, middleware.MapError(err)
 		}
 
-		permissions, err := h.ctx.Deps.IamUC.ListEffectivePermissions(r.Context(), middleware.RequestContext(r), found.RoleID)
-		if err != nil {
-			return 0, nil, middleware.MapError(err)
+		var permissions []string
+		if !found.ForcePasswordChange {
+			permissions, err = h.ctx.Deps.IamUC.ListEffectivePermissions(r.Context(), middleware.RequestContext(r), found.RoleID)
+			if err != nil {
+				return 0, nil, middleware.MapError(err)
+			}
 		}
 
 		c.Header("Cache-Control", "no-store")
@@ -224,17 +227,15 @@ func (h Handler) PatchV1AuthMePassword(c *gin.Context) {
 			return 0, nil, httpErr
 		}
 
-		updated, err := h.ctx.Deps.IamUC.UpdateOwnPassword(r.Context(), middleware.RequestContext(r), userID, req.Password)
+		updated, err := h.ctx.Deps.IamUC.UpdateOwnPassword(r.Context(), middleware.RequestContext(r), userID, middleware.SessionID(r), req.Password)
 		if err != nil {
 			return 0, nil, middleware.MapError(err)
 		}
 
-		permissions, err := h.ctx.Deps.IamUC.ListEffectivePermissions(r.Context(), middleware.RequestContext(r), updated.RoleID)
-		if err != nil {
-			return 0, nil, middleware.MapError(err)
-		}
-
-		return http.StatusOK, openapi.UserResponse{Data: toOpenAPIUser(updated, permissions...)}, nil
+		// The password update revokes every session in the same transaction.
+		clearAuthCookies(c.Writer, h.ctx.Cfg)
+		c.Header("Cache-Control", "no-store")
+		return http.StatusOK, openapi.UserResponse{Data: toOpenAPIUser(updated)}, nil
 	})
 }
 
@@ -251,6 +252,9 @@ func (h Handler) PostV1AuthRefresh(c *gin.Context) {
 		}
 
 		res, err := h.ctx.Deps.AuthUC.Refresh(r.Context(), middleware.RequestContext(r), req.RefreshToken, now)
+		if errors.Is(err, authuc.ErrPasswordChangeRequired) {
+			return 0, nil, &middleware.HTTPError{Status: http.StatusForbidden, Code: "password_change_required", Message: "password change required"}
+		}
 		if errors.Is(err, authuc.ErrRefreshNotCurrent) {
 			return 0, nil, &middleware.HTTPError{Status: http.StatusConflict, Code: "refresh_not_current", Message: "refresh token is no longer current"}
 		}

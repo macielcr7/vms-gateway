@@ -208,6 +208,45 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /v1/system/storage-incidents:
+    get:
+      summary: List storage incidents in the authenticated scope, newest first
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 1000000 } }
+        - { name: incident_id, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: include_resolved, in: query, schema: { type: boolean } }
+      responses:
+        '200':
+          description: Incidents and recent events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageIncidentList'
+        default:
+          description: Request rejected
+  /v1/system/storage-incidents/{incident_id}:
+    patch:
+      summary: Update an incident using its current revision
+      parameters:
+        - { name: incident_id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StorageIncidentUpdate'
+      responses:
+        '200':
+          description: Updated incident
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageIncidentResult'
+        '409':
+          description: Outdated revision or invalid state transition
+        default:
+          description: Request rejected
   /v1/system/alerts:
     get:
       summary: List operational alerts
@@ -359,6 +398,12 @@ paths:
     get:
       summary: List persisted device health events
       parameters:
+        - name: include_availability
+          in: query
+          description: Include connectivity alert statistics for this resource and time window, independent of other filters and pagination.
+          schema:
+            type: boolean
+            default: false
         - name: resource_type
           in: query
           required: true
@@ -1024,7 +1069,7 @@ paths:
 
   /v1/system/sso/identity-providers:
     get:
-      summary: List configured SSO identity providers available in runtime
+      summary: List SSO providers including drafts and environment configurations
       security:
         - bearerAuth: []
       responses:
@@ -1093,7 +1138,59 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
 
+  /v1/system/sso/identity-providers/{provider_key}/test:
+    post:
+      summary: Check OIDC discovery for a saved provider without opening a user session
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: provider_key
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Discovery result, including a failed connection attempt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemSsoConnectionTestResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
   /v1/system/sso/external-identities:
+    post:
+      summary: Associate a provider subject with an active local user
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemSsoExternalIdentityCreateRequest'
+      responses:
+        '201':
+          description: Created external identity binding
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemSsoExternalIdentityResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
     get:
       summary: List SSO external identity bindings
       security:
@@ -2055,6 +2152,7 @@ paths:
   /v1/vms/bulk-operation-jobs/{job_id}:
     get:
       summary: Get a persisted bulk operation job with item results
+      description: If the inline result exceeds its size budget, the response contains the summary and sets items_paginated. Read the items using the paginated items endpoint.
       parameters:
         - name: job_id
           in: path
@@ -2063,6 +2161,12 @@ paths:
             type: integer
             format: int64
             minimum: 1
+        - name: summary_only
+          in: query
+          description: Return the job summary without item results.
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: Bulk operation job detail
@@ -2070,6 +2174,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BulkOperationJobResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /v1/vms/bulk-operation-jobs/{job_id}/items:
+    get:
+      summary: List the items for a persisted bulk operation job
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: after_item_id
+          in: query
+          description: Use next_after_item_id from the previous response. Omit to read from the start.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+      responses:
+        '200':
+          description: Bulk operation job items in ascending item ID order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkOperationJobItemPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -2231,6 +2374,67 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
 
+  /v1/vms/recording-recovery:
+    get:
+      summary: Get recording recovery policy and operational indicators for a scope
+      description: Requires recording_schedules.read, recordings.read, and replays.read. Scoped users see only their condominium's data, without capacity details.
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [global, condominium, dvr, camera]
+        - name: target_id
+          in: query
+          required: false
+          description: Omit or use zero for the global scope; all other scopes require a positive target ID.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        '200':
+          description: Recovery settings and current operational indicators
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingRecoveryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    put:
+      summary: Update recording recovery policy for a scope using optimistic concurrency
+      description: Requires media_conversion_config.write, recording_schedules.read, recordings.read, replays.read, replays.write, and an identified user. Send the current parent IDs and revision; reload after a conflict.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingRecoveryUpdateRequest'
+      responses:
+        '200':
+          description: Updated recovery settings and current operational indicators
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingRecoveryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
   /v1/vms/recording-profiles:
     get:
       summary: List reusable weekly recording profiles
@@ -2342,10 +2546,69 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
 
+  /v1/vms/recording-coverage:
+    get:
+      summary: List coverage observations for occurrences starting in [from, to)
+      description: >-
+        Up to 31 days, newest occurrences and observations first. Requires recording_schedules.read,
+        recordings.read and replays.read. Without page_size, the legacy response contains all items
+        or returns truncated with no items. With page_size, follow next_page_token using the same
+        time window, filters and authorization scope. Deploy the Database with pagination support
+        before the Gateway and clients; older servers can ignore pagination and tokens.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: condominium_id
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: dvr_id
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: camera_id
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: page_size
+          in: query
+          description: Optional maximum number of observations on a page.
+          schema: { type: integer, minimum: 1, maximum: 500 }
+        - name: page_token
+          in: query
+          description: Opaque unpadded base64url token returned by the preceding page. Requires page_size.
+          schema: { type: string, minLength: 1, maxLength: 256, pattern: '^[A-Za-z0-9_-]+$' }
+      responses:
+        '200':
+          description: A truncated result has no items or continuation; narrow the window or scope. A non-truncated page can include next_page_token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingCoverageResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
   /v1/vms/recording-schedules:
     get:
       summary: List weekly recording schedules
       parameters:
+        - name: from
+          in: query
+          description: Include occurrences scheduled at or after this instant for each schedule on the page. Requires to and camera_id. Maximum 24 hours.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Exclusive end of the occurrence interval. Requires from and camera_id.
+          schema:
+            type: string
+            format: date-time
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/PerPageParam'
         - name: sort
@@ -2658,6 +2921,18 @@ paths:
     get:
       summary: List recordings
       parameters:
+        - name: from
+          in: query
+          description: Start of a half-open interval overlapping this camera's media. Requires to and camera_id. Maximum 24 hours.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Exclusive end of the interval. Requires from and camera_id.
+          schema:
+            type: string
+            format: date-time
         - name: page
           in: query
           schema:
@@ -2997,6 +3272,42 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
 
+  /v1/vms/dvr/{dvr_id}/timeline-recoveries:
+    post:
+      summary: Reserve an uncovered historical interval or return the existing request
+      description: Requires replays.write, replays.read and recordings.read. The UTC interval must be in the past, at second precision, within the replay limit. Existing coverage or overlapping work returns 409.
+      parameters:
+        - name: dvr_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeriodRecordingRequestCreate'
+      responses:
+        '200':
+          description: Existing or newly reserved request. Playback requires a completed, validated MP4.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodRecordingRequestResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Missing media permission
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
   /v1/vms/dvr/{dvr_id}/period-recording-requests:
     post:
       summary: Create a delayed period recording request for a DVR camera
@@ -3034,6 +3345,18 @@ paths:
     get:
       summary: List period recording requests
       parameters:
+        - name: from
+          in: query
+          description: Inclusive overlap start. Requires camera_id and to, at most 24 hours apart.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Exclusive overlap end.
+          schema:
+            type: string
+            format: date-time
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/PerPageParam'
         - name: sort
@@ -3105,6 +3428,18 @@ paths:
     get:
       summary: List replay sessions
       parameters:
+        - name: from
+          in: query
+          description: Start of a half-open interval overlapping this camera's media. Requires to and camera_id. Maximum 24 hours.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Exclusive end of the interval. Requires from and camera_id.
+          schema:
+            type: string
+            format: date-time
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/PerPageParam'
         - $ref: '#/components/parameters/SortParam'
@@ -4471,15 +4806,32 @@ components:
       properties:
         claim_key:
           type: string
+          minLength: 1
+          maxLength: 100
         allowed_values:
           type: array
+          minItems: 1
           items:
             type: string
+            minLength: 1
 
     SystemSsoIdentityProvider:
       type: object
-      required: [provider_key, name, provider_type, issuer_url, client_id, redirect_url, scopes, allow_email_linking, allowed_email_domains, required_claims, sync_email, sync_full_name, sync_role, has_client_secret, status, runtime_enabled]
+      required: [provider_key, name, provider_type, issuer_url, client_id, redirect_url, scopes, allow_email_linking, allowed_email_domains, required_claims, sync_email, sync_full_name, sync_role, has_client_secret, status, runtime_enabled, source, role_mappings]
       properties:
+        source:
+          type: string
+          enum: [database, environment]
+        last_test_at:
+          type: string
+          format: date-time
+        last_test_success:
+          type: boolean
+        credential_unavailable:
+          type: boolean
+          description: Stored client credential could not be read. Login stays disabled for this provider.
+        last_test_message:
+          type: string
         id:
           type: integer
           format: int64
@@ -4541,6 +4893,7 @@ components:
       properties:
         provider_key:
           type: string
+          pattern: '^[A-Za-z0-9_-]+$'
           minLength: 1
           maxLength: 64
         name:
@@ -4669,10 +5022,51 @@ components:
       type: object
       required: [items]
       properties:
+        denied_last_24h:
+          description: Recorded SSO denials in the previous 24 hours, for readers with auth_activity.read
+          type: integer
+          format: int64
+          minimum: 0
         items:
           type: array
           items:
             $ref: '#/components/schemas/SystemSsoIdentityProvider'
+
+    SystemSsoConnectionTestResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/SystemSsoConnectionTest'
+
+    SystemSsoConnectionTest:
+      type: object
+      required: [success, tested_at, message]
+      properties:
+        success:
+          type: boolean
+        tested_at:
+          type: string
+          format: date-time
+        message:
+          type: string
+
+    SystemSsoExternalIdentityCreateRequest:
+      type: object
+      required: [provider_key, user_id, external_subject]
+      properties:
+        provider_key:
+          type: string
+          minLength: 1
+          maxLength: 64
+        user_id:
+          type: integer
+          format: int64
+          minimum: 1
+        external_subject:
+          type: string
+          minLength: 1
+          maxLength: 255
 
     SystemSsoExternalIdentity:
       type: object
@@ -4718,8 +5112,12 @@ components:
 
     SystemSsoExternalIdentityListResponse:
       type: object
-      required: [items, meta]
+      required: [items, meta, unique_users]
       properties:
+        unique_users:
+          type: integer
+          format: int64
+          minimum: 0
         items:
           type: array
           items:
@@ -5091,6 +5489,20 @@ components:
       type: object
       required: [id, resource_type, resource_id, name, status, source, captured_at]
       properties:
+        connectivity_alert_open:
+          type: boolean
+          description: An unresolved connectivity alert exists for this device, independently of the latest alert and its acknowledgement.
+        video_degradation_open:
+          type: boolean
+          description: Whether the camera has an unresolved VIDEO_DEGRADED alert, even if another alert is newer.
+        quality:
+          $ref: '#/components/schemas/VideoQuality'
+        storage:
+          $ref: '#/components/schemas/DeviceStorage'
+        last_signal_at:
+          type: string
+          format: date-time
+          description: Last positive SDK or video observation. Catalog refreshes do not advance this timestamp.
         id:
           type: integer
           format: int64
@@ -5136,10 +5548,104 @@ components:
           type: string
           format: date-time
 
+    DeviceStorage:
+      type: object
+      description: Latest DVR storage summary. Present only on DVR snapshots; per-channel recording details are not exposed.
+      required: [state, disk_count, failed_disks, observed_at]
+      properties:
+        last_conclusive_state: { type: string }
+        last_conclusive_observed_at: { type: string, format: date-time }
+        recovery_blocked:
+          type: boolean
+          description: Storage veto on automatic recovery. Unknown samples do not release an existing veto.
+        state:
+          type: string
+          enum: [healthy, degraded, unavailable, missing, unknown]
+        disk_count:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 256
+        failed_disks:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 256
+          description: Cannot be greater than disk_count.
+        observed_at:
+          type: string
+          format: date-time
+
     SystemDeviceHealthEventType:
       type: string
       enum: [opened, repeated, acknowledged, resolved]
 
+    StorageIncidentUpdate:
+      type: object
+      additionalProperties: false
+      required: [revision, action]
+      properties:
+        revision: { type: integer, format: int64, minimum: 1 }
+        action: { type: string, enum: [claim, comment, deadline, close, reopen, mute, unmute] }
+        comment: { type: string, maxLength: 500 }
+        due_at: { type: string, format: date-time }
+        muted_until: { type: string, format: date-time }
+    StorageIncidentMember:
+      type: object
+      required: [alert_id, camera_id, channel, camera_name, started_at]
+      properties:
+        alert_id: { type: integer, format: int64 }
+        camera_id: { type: integer, format: int64, description: Zero for the recorder disk. }
+        channel: { type: integer }
+        camera_name: { type: string }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+    StorageIncidentEvent:
+      type: object
+      required: [id, actor_id, action, comment, created_at, notification]
+      properties:
+        id: { type: integer, format: int64 }
+        actor_id: { type: integer, format: int64 }
+        action: { type: string }
+        comment: { type: string }
+        created_at: { type: string, format: date-time }
+        notification: { type: boolean, description: Local incident notice eligible for delivery. }
+    StorageIncident:
+      type: object
+      required: [id, dvr_id, condominium_id, dvr_name, condominium_name, opened_at, owner_id, owner_name, revision, members, events]
+      properties:
+        id: { type: integer, format: int64 }
+        dvr_id: { type: integer, format: int64 }
+        condominium_id: { type: integer, format: int64 }
+        dvr_name: { type: string }
+        condominium_name: { type: string }
+        opened_at: { type: string, format: date-time }
+        recovered_at: { type: string, format: date-time }
+        closed_at: { type: string, format: date-time }
+        owner_id: { type: integer, format: int64 }
+        owner_name: { type: string }
+        due_at: { type: string, format: date-time }
+        muted_until: { type: string, format: date-time }
+        revision: { type: integer, format: int64 }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/StorageIncidentMember' }
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/StorageIncidentEvent' }
+    StorageIncidentList:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/StorageIncident' }
+        has_more: { type: boolean }
+    StorageIncidentResult:
+      type: object
+      required: [item]
+      properties:
+        item: { $ref: '#/components/schemas/StorageIncident' }
     SystemAlert:
       type: object
       required: [id, alert_type, severity, title, message, source, acknowledged, resolved, created_at, updated_at]
@@ -5342,10 +5848,96 @@ components:
       type: object
       required: [items]
       properties:
+        availability:
+          $ref: '#/components/schemas/DeviceAvailability'
         items:
           type: array
           items:
             $ref: '#/components/schemas/SystemDeviceHealthEvent'
+
+    VideoQuality:
+      type: object
+      required: [state, profile, mode, fps, bitrate_kbps, dropped_packets, window_ms, observed_at]
+      properties:
+        state:
+          type: string
+          enum: [ok, no_video, frozen]
+        profile:
+          type: string
+          enum: [main, sub]
+        mode:
+          type: string
+          enum: [tcp, mjpeg]
+        fps:
+          type: number
+          format: double
+          minimum: 0
+        bitrate_kbps:
+          type: integer
+          format: int64
+          minimum: 0
+        dropped_packets:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Local discards in the observed window, not a network loss estimate.
+        window_ms:
+          type: integer
+          format: int64
+          minimum: 1
+        observed_at:
+          type: string
+          format: date-time
+
+    DeviceAvailability:
+      type: object
+      description: Connectivity alert events in the selected period. Resolution time measures alert lifetime including time before the period. It does not measure physical downtime.
+      required: [incident_count, repeat_count, resolved_count]
+      properties:
+        sample_count:
+          type: integer
+          format: int64
+        valid_sample_count:
+          type: integer
+          format: int64
+        no_video_count:
+          type: integer
+          format: int64
+        frozen_count:
+          type: integer
+          format: int64
+        dropped_packets:
+          type: integer
+          format: int64
+        sampled_availability_percent:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+        quality_partial:
+          type: boolean
+        incident_count:
+          type: integer
+          format: int64
+          minimum: 0
+        repeat_count:
+          type: integer
+          format: int64
+          minimum: 0
+        resolved_count:
+          type: integer
+          format: int64
+          minimum: 0
+        mean_resolution_seconds:
+          type: number
+          format: double
+          minimum: 0
+        last_failure_at:
+          type: string
+          format: date-time
+        last_resolution_at:
+          type: string
+          format: date-time
 
     SystemAlertMutationResponse:
       type: object
@@ -5674,6 +6266,145 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/RecordingPolicy'
+
+    RecordingRecoveryMode:
+      type: string
+      enum: [inherit, enabled, disabled]
+
+    RecordingRecoveryEffectiveMode:
+      type: string
+      enum: [enabled, disabled]
+
+    RecordingRecoveryEffectiveSource:
+      type: string
+      enum: [scheduler, condominium, dvr, camera]
+
+    RecordingRecoveryResponse:
+      type: object
+      required: [scope, target_id, target_name, condominium_id, dvr_id, mode, max_seconds, revision, effective_mode, effective_source, effective_max_seconds, runtime_known, scheduler_limit, scheduler_max_seconds, restricted, allowed, conversion_enabled, queued, running, attempts_24h, recovered_24h, failed_24h, avg_seconds_24h, available, capacity_visible]
+      properties:
+        last_conclusive_state: { type: string }
+        last_conclusive_observed_at: { type: string, format: date-time }
+        recovery_blocked:
+          type: boolean
+          description: Storage veto on automatic recovery. Unknown samples do not release an existing veto.
+        storage_state: { type: string }
+        storage_observed_at: { type: string, format: date-time }
+        dvr_busy: { type: boolean }
+        scope:
+          type: string
+          enum: [global, condominium, dvr, camera]
+        target_id:
+          type: integer
+          format: int64
+          minimum: 0
+        target_name:
+          type: string
+        condominium_id:
+          type: integer
+          format: int64
+          minimum: 0
+        dvr_id:
+          type: integer
+          format: int64
+          minimum: 0
+        mode:
+          $ref: '#/components/schemas/RecordingRecoveryMode'
+        max_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 3600
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+        effective_mode:
+          $ref: '#/components/schemas/RecordingRecoveryEffectiveMode'
+        effective_source:
+          $ref: '#/components/schemas/RecordingRecoveryEffectiveSource'
+        effective_max_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+        runtime_known:
+          type: boolean
+        scheduler_limit:
+          type: integer
+          format: int64
+          minimum: 0
+        scheduler_max_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+        restricted:
+          type: boolean
+        allowed:
+          type: boolean
+        conversion_enabled:
+          type: boolean
+        queued:
+          type: integer
+          format: int64
+          minimum: 0
+        running:
+          type: integer
+          format: int64
+          minimum: 0
+        attempts_24h:
+          type: integer
+          format: int64
+          minimum: 0
+        recovered_24h:
+          type: integer
+          format: int64
+          minimum: 0
+        failed_24h:
+          type: integer
+          format: int64
+          minimum: 0
+        avg_seconds_24h:
+          type: integer
+          format: int64
+          minimum: 0
+        available:
+          type: integer
+          format: int64
+          minimum: 0
+        capacity_visible:
+          type: boolean
+
+    RecordingRecoveryUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [scope, target_id, condominium_id, dvr_id, mode, max_seconds, revision]
+      properties:
+        scope:
+          type: string
+          enum: [condominium, dvr, camera]
+        target_id:
+          type: integer
+          format: int64
+          minimum: 1
+        condominium_id:
+          type: integer
+          format: int64
+          minimum: 0
+        dvr_id:
+          type: integer
+          format: int64
+          minimum: 0
+        mode:
+          $ref: '#/components/schemas/RecordingRecoveryMode'
+        max_seconds:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 3600
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
 
     RecordingProfile:
       type: object
@@ -7361,6 +8092,13 @@ components:
       description: Duplicate camera IDs are processed once. The limit counts all submitted items.
       required: [camera_ids]
       properties:
+        stream_type:
+          type: string
+          enum: [main, sub]
+          description: >-
+            Preferred profile for new live sessions in this batch. Defaults to the
+            camera setting. Existing viewers and continuous streams keep their
+            current profile. Check effective_stream_type on each result.
         camera_ids:
           type: array
           minItems: 1
@@ -7403,6 +8141,11 @@ components:
       type: object
       required: [id, dvr_id, camera_id, user_id, duration_seconds, start_time, end_time, recording_type, status, conversion_status]
       properties:
+        captured_duration_ms:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Elapsed recording interval measured by the Engine. Independent of the requested duration.
         id:
           type: integer
           format: int64
@@ -7441,6 +8184,12 @@ components:
           enum: [pending, queued, converting, completed, failed, skipped]
         mp4_file_path:
           type: string
+        mp4_duration_seconds:
+          type: number
+          format: float
+          minimum: 0
+          exclusiveMinimum: true
+          description: Measured MP4 duration in seconds, omitted when unavailable. Independent of scheduled and captured duration.
         status_message:
           type: string
         replacement_recording_id:
@@ -7547,6 +8296,10 @@ components:
       type: object
       required: [id, dvr_id, camera_id, user_id, start_time, end_time, release_at, status]
       properties:
+        media_state:
+          type: string
+          description: Current outcome from the linked replay catalog. Request completion alone never guarantees a playable file. Treat missing values as unknown.
+          enum: [not_started, pending, downloading, converting, available, capture_failed, conversion_failed, removed, review, unknown, blocked]
         id:
           type: integer
           format: int64
@@ -7636,6 +8389,12 @@ components:
           enum: [pending, queued, converting, completed, failed, skipped]
         mp4_file_path:
           type: string
+        mp4_duration_seconds:
+          type: number
+          format: float
+          minimum: 0
+          exclusiveMinimum: true
+          description: Measured MP4 duration in seconds, omitted when unavailable. Independent of the requested replay interval.
 
     ReplaySessionResponse:
       type: object
@@ -8213,6 +8972,23 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BulkOperationJobItem'
+        items_paginated:
+          type: boolean
+          description: Item results exceed the inline budget and are available through the items endpoint.
+
+    BulkOperationJobItemPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BulkOperationJobItem'
+        next_after_item_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Cursor for the next page. An omitted cursor marks the final page.
 
     BulkOperationJobResponse:
       type: object
@@ -8378,12 +9154,42 @@ components:
         next_run_time:
           type: string
           format: date-time
+        runs:
+          type: array
+          description: Occurrences in the requested interval, newest first. Omitted when no interval was requested.
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/RecordingScheduleRun'
+        runs_truncated:
+          type: boolean
+          description: Whether earlier occurrences in this interval were omitted for this schedule.
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
+
+    RecordingScheduleRun:
+      type: object
+      required: [scheduled_start]
+      properties:
+        scheduled_start:
+          type: string
+          format: date-time
+        recording_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Only returned when the recording matches this camera and schedule and the caller can read recordings.
+        outcome:
+          type: string
+          enum: [started, skipped]
+          description: Absent while no outcome has been recorded.
+        outcome_reason:
+          type: string
+          maxLength: 64
+          description: Known scheduler reason code, when available.
 
     RecordingScheduleUpsertRequest:
       type: object
@@ -8468,6 +9274,51 @@ components:
         status:
           type: string
           enum: [active, inactive]
+
+    RecordingCoverageGap:
+      type: object
+      required: [start, end]
+      properties:
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+
+    RecordingCoverageObservation:
+      type: object
+      required: [schedule_id, condominium_id, condominium_name, dvr_id, dvr_name, camera_id, camera_name, scheduled_start, scheduled_end, state, gaps]
+      properties:
+        recovery_reason: { type: string }
+        recovery_checked_at: { type: string, format: date-time }
+        recovery_next_at: { type: string, format: date-time, description: Earliest next eligibility check. }
+        schedule_id: { type: integer, format: int64 }
+        condominium_id: { type: integer, format: int64 }
+        condominium_name: { type: string }
+        dvr_id: { type: integer, format: int64 }
+        dvr_name: { type: string }
+        camera_id: { type: integer, format: int64 }
+        camera_name: { type: string }
+        scheduled_start: { type: string, format: date-time }
+        scheduled_end: { type: string, format: date-time }
+        state: { type: string, enum: [pending, unknown, covered, gap, review, recovered] }
+        observed_at: { type: string, format: date-time }
+        gaps:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecordingCoverageGap'
+    RecordingCoverageResponse:
+      type: object
+      required: [items, truncated]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecordingCoverageObservation'
+        truncated: { type: boolean }
+        next_page_token:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: Opaque unpadded base64url token for the next page, omitted when there are no more items.
 
     RecordingScheduleListResponse:
       type: object
@@ -8658,7 +9509,7 @@ components:
           enum: [main, sub]
         reason:
           type: string
-          enum: [manual, recover, auto_stall, auto_low_fps, auto_queue_drops, auto_player_error, fallback_start_failed]
+          enum: [manual, recover, auto_grid, auto_stall, auto_low_fps, auto_queue_drops, auto_player_error, fallback_start_failed]
           default: manual
 
     SwitchStreamSessionResult:
@@ -8821,6 +9672,12 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
       description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Permission denied
       content:
         application/json:
           schema:

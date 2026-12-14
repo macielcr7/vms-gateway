@@ -6,11 +6,12 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	periodrecordingrequest "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/period_recording_request"
 	domainpagination "github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
 	periodrecordingrequestrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/period_recording_request"
 	"github.com/macielcr7/vms-gateway/internal/infra/api/handler/shared"
+	vmsshared "github.com/macielcr7/vms-gateway/internal/infra/api/handler/vms/shared"
 	"github.com/macielcr7/vms-gateway/internal/infra/api/middleware"
 	openapi "github.com/macielcr7/vms-gateway/internal/infra/api/openapi"
 )
@@ -68,9 +69,34 @@ func (h Handler) PostV1VmsDvrDvrIdPeriodRecordingRequests(c *gin.Context, dvrId 
 				return 0, nil, middleware.MapError(err)
 			}
 
+			if item.UserID != middleware.UserID(r) && !h.ctx.HasOptionalPermission(r, "replays.read") {
+				return 0, nil, middleware.MapError(interfaces.ErrConflict)
+			}
 			return http.StatusCreated, openapi.PeriodRecordingRequestResponse{Data: toOpenAPI(item)}, nil
 		}),
 	)
+}
+
+// The reservation belongs to the interval, not a single browser or operator.
+// The database serializes equivalent requests even when a response is lost.
+func (h Handler) PostV1VmsDvrDvrIdTimelineRecoveries(c *gin.Context, dvrId int64) {
+	h.ctx.ServeAuthJSON(c, "gateway.timeline_recoveries.create", "replays.write", func(r *http.Request) (int, any, *middleware.HTTPError) {
+		if !h.ctx.HasOptionalPermission(r, "replays.read") || !h.ctx.HasOptionalPermission(r, "recordings.read") {
+			return 0, nil, middleware.MapError(interfaces.ErrForbidden)
+		}
+		var req openapi.PeriodRecordingRequestCreate
+		if err := shared.DecodeJSON(r.Body, &req); err != nil {
+			return 0, nil, err
+		}
+		if dvrId <= 0 || req.CameraId <= 0 {
+			return 0, nil, middleware.MapError(interfaces.ErrInvalidArgument)
+		}
+		item, err := h.ctx.Deps.VmsUC.CreateTimelineRecovery(r.Context(), middleware.RequestContext(r), uint64(dvrId), uint64(req.CameraId), middleware.UserID(r), req.StartTime, req.EndTime)
+		if err != nil {
+			return 0, nil, middleware.MapError(err)
+		}
+		return http.StatusOK, openapi.PeriodRecordingRequestResponse{Data: toOpenAPI(item)}, nil
+	})
 }
 
 func (h Handler) GetV1VmsPeriodRecordingRequests(c *gin.Context, params openapi.GetV1VmsPeriodRecordingRequestsParams) {
@@ -95,11 +121,17 @@ func (h Handler) GetV1VmsPeriodRecordingRequests(c *gin.Context, params openapi.
 			return 0, nil, httpErr
 		}
 
-		filter := periodrecordingrequestrepo.ListFilter{Query: p.Query}
+		if err := vmsshared.ValidateMediaWindowQuery(r.URL.Query()); err != nil {
+			return 0, nil, err
+		}
+		filter := periodrecordingrequestrepo.ListFilter{Query: p.Query, From: params.From, To: params.To}
 		if params.DvrId != nil {
 			filter.DvrID = uint64(*params.DvrId)
 		}
 		if params.CameraId != nil {
+			if *params.CameraId <= 0 {
+				return 0, nil, middleware.MapError(interfaces.ErrInvalidArgument)
+			}
 			filter.CameraID = uint64(*params.CameraId)
 		}
 		if params.UserId != nil {
@@ -157,6 +189,13 @@ func toOpenAPI(item periodrecordingrequest.PeriodRecordingRequest) openapi.Perio
 		ReleaseAt: item.ReleaseAt,
 		Status:    normalizeStatus(item.Status),
 	}
+	state := openapi.PeriodRecordingRequestMediaState(item.MediaState)
+	switch state {
+	case "not_started", "pending", "downloading", "converting", "available", "capture_failed", "conversion_failed", "removed", "review", "blocked":
+	default:
+		state = "unknown"
+	}
+	out.MediaState = &state
 	if item.StatusMessage != "" {
 		out.StatusMessage = &item.StatusMessage
 	}

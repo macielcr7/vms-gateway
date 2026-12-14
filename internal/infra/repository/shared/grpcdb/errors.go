@@ -31,7 +31,9 @@ func MapGRPCError(err error) error {
 		return interfaces.ErrUnauthorized
 	case codes.PermissionDenied:
 		return interfaces.ErrForbidden
-	case codes.Unavailable, codes.DeadlineExceeded:
+	case codes.Unimplemented:
+		return interfaces.ErrNotImplemented
+	case codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted:
 		return interfaces.ErrUnavailable
 	default:
 		return errors.New(st.Message())

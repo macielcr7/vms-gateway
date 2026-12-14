@@ -125,7 +125,7 @@ func (u Usecase) RunDvrImportJob(
 	}
 
 	summary := fmt.Sprintf("%d DVR(s) criado(s) e %d falha(s).", succeeded, failed)
-	return u.completeBulkOperationJob(ctx, rctx, job.ID, uint32(len(rows)), succeeded, failed, summary)
+	return u.completeBulkOperationJob(ctx, rctx, job.ID, uint32(len(rows)), succeeded, failed, summary, true)
 }
 
 func normalizeDvrImportRows(rows []DvrImportJobRowParams) ([]DvrImportJobRowParams, error) {

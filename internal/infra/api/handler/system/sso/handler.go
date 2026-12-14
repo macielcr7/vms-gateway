@@ -2,13 +2,17 @@ package sso
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
+	ssoservice "github.com/macielcr7/vms-gateway/internal/application/service/sso"
+	iamuc "github.com/macielcr7/vms-gateway/internal/application/usecase/iam"
 	identityprovider "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/identity_provider"
 	iamstatus "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/status"
 	externalidentityrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/iam/external_identity"
@@ -70,16 +74,31 @@ func (h Handler) GetV1SystemSsoIdentityProviders(c *gin.Context) {
 
 		out := make([]openapi.SystemSsoIdentityProvider, 0, len(items))
 		for _, item := range items {
-			out = append(out, toOpenAPIIdentityProvider(item, isRuntimeEnabled(item)))
+			out = append(out, toOpenAPIIdentityProvider(item, ssoservice.RuntimeEnabled(item)))
 		}
-		return http.StatusOK, openapi.SystemSsoIdentityProviderListResponse{Items: out}, nil
+		response := openapi.SystemSsoIdentityProviderListResponse{Items: out}
+		if h.requirePermission(r, "auth_activity.read") == nil {
+			if count, err := h.ctx.Deps.SystemUC.CountSSODenials(r.Context(), middleware.RequestContext(r), time.Now()); err == nil {
+				value := int64(count)
+				response.DeniedLast24h = &value
+			}
+		}
+		return http.StatusOK, response, nil
 	})
 }
 
 func (h Handler) PostV1SystemSsoIdentityProviders(c *gin.Context) {
-	policy := middleware.IdempotencyPolicy{AuthorizeReplay: h.authorizeProviderRoleReplay}
+	policy := middleware.IdempotencyPolicy{AuthorizeReplay: func(r *http.Request, body json.RawMessage) *middleware.HTTPError {
+		if httpErr := h.requireGlobalProviderAdmin(r); httpErr != nil {
+			return httpErr
+		}
+		return h.authorizeProviderRoleReplay(r, body)
+	}}
 	h.ctx.ServeAuthJSON(c, "system.sso.providers.create", "sso.write",
 		middleware.IdempotentWithPolicy(h.ctx.Cfg, h.ctx.Deps.Idempotency, "system.sso.providers.create", policy, func(r *http.Request) (int, any, *middleware.HTTPError) {
+			if httpErr := h.requireGlobalProviderAdmin(r); httpErr != nil {
+				return 0, nil, httpErr
+			}
 			var req upsertProviderRequestDTO
 			if httpErr := shared.DecodeJSON(r.Body, &req); httpErr != nil {
 				return 0, nil, httpErr
@@ -92,29 +111,37 @@ func (h Handler) PostV1SystemSsoIdentityProviders(c *gin.Context) {
 				return 0, nil, &middleware.HTTPError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "client_secret is required"}
 			}
 
-			item, httpErr := h.upsertProvider(r, req.ProviderKey, req)
+			item, httpErr := h.upsertProvider(r, req.ProviderKey, req, true)
 			if httpErr != nil {
 				return 0, nil, httpErr
 			}
-			return http.StatusCreated, openapi.SystemSsoIdentityProviderResponse{Data: toOpenAPIIdentityProvider(item, isRuntimeEnabled(item))}, nil
+			return http.StatusCreated, openapi.SystemSsoIdentityProviderResponse{Data: toOpenAPIIdentityProvider(item, ssoservice.RuntimeEnabled(item))}, nil
 		}),
 	)
 }
 
 func (h Handler) PatchV1SystemSsoIdentityProvidersProviderKey(c *gin.Context, providerKey string) {
-	policy := middleware.IdempotencyPolicy{AuthorizeReplay: h.authorizeProviderRoleReplay}
+	policy := middleware.IdempotencyPolicy{AuthorizeReplay: func(r *http.Request, body json.RawMessage) *middleware.HTTPError {
+		if httpErr := h.requireGlobalProviderAdmin(r); httpErr != nil {
+			return httpErr
+		}
+		return h.authorizeProviderRoleReplay(r, body)
+	}}
 	h.ctx.ServeAuthJSON(c, "system.sso.providers.update", "sso.write",
 		middleware.IdempotentWithPolicy(h.ctx.Cfg, h.ctx.Deps.Idempotency, "system.sso.providers.update", policy, func(r *http.Request) (int, any, *middleware.HTTPError) {
+			if httpErr := h.requireGlobalProviderAdmin(r); httpErr != nil {
+				return 0, nil, httpErr
+			}
 			var req upsertProviderRequestDTO
 			if httpErr := shared.DecodeJSON(r.Body, &req); httpErr != nil {
 				return 0, nil, httpErr
 			}
 
-			item, httpErr := h.upsertProvider(r, providerKey, req)
+			item, httpErr := h.upsertProvider(r, providerKey, req, false)
 			if httpErr != nil {
 				return 0, nil, httpErr
 			}
-			return http.StatusOK, openapi.SystemSsoIdentityProviderResponse{Data: toOpenAPIIdentityProvider(item, isRuntimeEnabled(item))}, nil
+			return http.StatusOK, openapi.SystemSsoIdentityProviderResponse{Data: toOpenAPIIdentityProvider(item, ssoservice.RuntimeEnabled(item))}, nil
 		}),
 	)
 }
@@ -134,6 +161,14 @@ func (h Handler) GetV1SystemSsoExternalIdentities(c *gin.Context, params openapi
 		var identityProviderID uint64
 		if params.ProviderKey != nil && strings.TrimSpace(*params.ProviderKey) != "" {
 			item, err := h.ctx.Deps.IamUC.GetIdentityProviderByProviderKey(r.Context(), middleware.RequestContext(r), strings.TrimSpace(*params.ProviderKey))
+			if errors.Is(err, interfaces.ErrNotFound) {
+				if bootstrap, ok := h.bootstrapProvider(); ok && strings.EqualFold(bootstrap.ProviderKey, strings.TrimSpace(*params.ProviderKey)) {
+					return http.StatusOK, openapi.SystemSsoExternalIdentityListResponse{
+						Items: []openapi.SystemSsoExternalIdentity{},
+						Meta:  openapi.PaginationMeta{Page: int(p.Page), PerPage: int(p.PerPage)},
+					}, nil
+				}
+			}
 			if err != nil {
 				return 0, nil, middleware.MapError(err)
 			}
@@ -153,7 +188,8 @@ func (h Handler) GetV1SystemSsoExternalIdentities(c *gin.Context, params openapi
 			out = append(out, toOpenAPIExternalIdentity(item))
 		}
 		return http.StatusOK, openapi.SystemSsoExternalIdentityListResponse{
-			Items: out,
+			Items:       out,
+			UniqueUsers: int64(meta.UniqueUsers),
 			Meta: openapi.PaginationMeta{
 				Page:    int(meta.Page),
 				PerPage: int(meta.PerPage),
@@ -184,7 +220,7 @@ func (h Handler) PostV1SystemSsoExternalIdentitiesExternalIdentityIdRebind(c *gi
 		_, err := h.ctx.Deps.IamUC.EnsureExternalIdentityRebindAllowed(r.Context(), middleware.RequestContext(r), uint64(externalIdentityId), req.UserID)
 		return middleware.MapError(err)
 	}}
-	h.ctx.ServeAuthJSON(c, "system.sso.external_identities.rebind", "sso.write",
+	h.serveBindingWrite(c, "system.sso.external_identities.rebind",
 		middleware.IdempotentWithPolicy(h.ctx.Cfg, h.ctx.Deps.Idempotency, "system.sso.external_identities.rebind", policy, func(r *http.Request) (int, any, *middleware.HTTPError) {
 			if externalIdentityId <= 0 {
 				return 0, nil, &middleware.HTTPError{Status: http.StatusBadRequest, Code: "bad_request", Message: "external_identity_id is required"}
@@ -212,11 +248,11 @@ func (h Handler) authorizeProviderRoleReplay(r *http.Request, _ json.RawMessage)
 	if httpErr := shared.DecodeJSON(r.Body, &req); httpErr != nil {
 		return httpErr
 	}
-	err := h.ctx.Deps.IamUC.ValidateIdentityProviderRoleConfig(r.Context(), middleware.RequestContext(r), defaultRoleIDFromPtr(req.DefaultRoleID), normalizeProviderRoleMappings(req.RoleMappings))
+	err := h.ctx.Deps.IamUC.ValidateIdentityProviderRoleConfig(r.Context(), middleware.RequestContext(r), defaultRoleIDFromPtr(req.DefaultRoleID), toProviderRoleMappings(req.RoleMappings))
 	return middleware.MapError(err)
 }
 
-func (h Handler) upsertProvider(r *http.Request, providerKey string, req upsertProviderRequestDTO) (identityprovider.IdentityProvider, *middleware.HTTPError) {
+func (h Handler) upsertProvider(r *http.Request, providerKey string, req upsertProviderRequestDTO, creating bool) (identityprovider.IdentityProvider, *middleware.HTTPError) {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Status = strings.ToLower(strings.TrimSpace(req.Status))
 	req.IssuerURL = strings.TrimSpace(req.IssuerURL)
@@ -227,9 +263,16 @@ func (h Handler) upsertProvider(r *http.Request, providerKey string, req upsertP
 		value := strings.TrimSpace(*req.DepartmentClaimKey)
 		req.DepartmentClaimKey = &value
 	}
-	req.Scopes = normalizeScopes(req.Scopes)
-	req.AllowedEmailDomains = normalizeAllowedEmailDomains(req.AllowedEmailDomains)
-	req.RequiredClaims = normalizeRequiredClaims(req.RequiredClaims)
+	providerKey = strings.TrimSpace(providerKey)
+	if req.ProviderKey != "" && req.ProviderKey != providerKey {
+		return identityprovider.IdentityProvider{}, middleware.MapError(interfaces.ErrInvalidArgument)
+	}
+	if creating && h.ctx.Deps.SSOBootstrapConfig != nil && strings.EqualFold(providerKey, h.ctx.Deps.SSOBootstrapConfig.ID) {
+		return identityprovider.IdentityProvider{}, middleware.MapError(interfaces.ErrConflict)
+	}
+	if !callbackMatchesAdmin(r, h.ctx.Cfg.AuthSSOPublicOrigin, req.RedirectURL) {
+		return identityprovider.IdentityProvider{}, shared.ValidationFailed([]shared.ValidationDetail{{Field: "redirect_url", Message: "Use a origem pública do painel na URL de retorno."}})
+	}
 	if req.ClientSecret != nil {
 		value := strings.TrimSpace(*req.ClientSecret)
 		req.ClientSecret = &value
@@ -239,7 +282,9 @@ func (h Handler) upsertProvider(r *http.Request, providerKey string, req upsertP
 	}
 
 	item, err := h.ctx.Deps.IamUC.UpsertIdentityProvider(r.Context(), middleware.RequestContext(r), identityproviderrepo.UpsertInput{
-		ProviderKey:                   strings.TrimSpace(providerKey),
+		CreateOnly:                    creating,
+		UpdateOnly:                    !creating,
+		ProviderKey:                   providerKey,
 		Name:                          req.Name,
 		Type:                          "oidc",
 		IssuerURL:                     req.IssuerURL,
@@ -247,9 +292,9 @@ func (h Handler) upsertProvider(r *http.Request, providerKey string, req upsertP
 		ClientSecret:                  req.ClientSecret,
 		RedirectURL:                   req.RedirectURL,
 		Scopes:                        req.Scopes,
-		AllowEmailLinking:             allowEmailLinkingFromPtr(req.AllowEmailLinking),
+		AllowEmailLinking:             boolFromPtr(req.AllowEmailLinking),
 		AllowedEmailDomains:           req.AllowedEmailDomains,
-		RequiredClaims:                normalizeProviderRequiredClaims(req.RequiredClaims),
+		RequiredClaims:                toProviderRequiredClaims(req.RequiredClaims),
 		SyncEmail:                     boolFromPtr(req.SyncEmail),
 		SyncFullName:                  boolFromPtr(req.SyncFullName),
 		SyncRole:                      syncRoleFromPtr(req.SyncRole),
@@ -260,55 +305,32 @@ func (h Handler) upsertProvider(r *http.Request, providerKey string, req upsertP
 		ApplyProfileSyncPolicy:        hasProfileSyncPolicy(req),
 		RoleClaimKey:                  req.RoleClaimKey,
 		DefaultRoleID:                 defaultRoleIDFromPtr(req.DefaultRoleID),
-		RoleMappings:                  normalizeProviderRoleMappings(req.RoleMappings),
+		RoleMappings:                  toProviderRoleMappings(req.RoleMappings),
 		ApplyRoleMappingConfig:        true,
 		Status:                        iamstatus.EntityStatus(req.Status),
 	})
 	if err != nil {
+		var fieldErr *iamuc.SSOFieldError
+		if errors.As(err, &fieldErr) {
+			return identityprovider.IdentityProvider{}, shared.ValidationFailed([]shared.ValidationDetail{{Field: fieldErr.Field, Message: fieldErr.Message}})
+		}
 		return identityprovider.IdentityProvider{}, middleware.MapError(err)
 	}
 	return item, nil
 }
 
-func normalizeProviderRoleMappings(items []providerRoleMappingDTO) []identityprovider.RoleClaimMapping {
-	if len(items) == 0 {
-		return nil
-	}
+func toProviderRoleMappings(items []providerRoleMappingDTO) []identityprovider.RoleClaimMapping {
 	out := make([]identityprovider.RoleClaimMapping, 0, len(items))
 	for _, item := range items {
-		item.ClaimValue = strings.TrimSpace(item.ClaimValue)
-		if item.ClaimValue == "" || item.RoleID == 0 {
-			continue
-		}
-		out = append(out, identityprovider.RoleClaimMapping{
-			ClaimValue: item.ClaimValue,
-			RoleID:     item.RoleID,
-		})
-	}
-	if len(out) == 0 {
-		return nil
+		out = append(out, identityprovider.RoleClaimMapping{ClaimValue: item.ClaimValue, RoleID: item.RoleID})
 	}
 	return out
 }
 
-func normalizeProviderRequiredClaims(items []providerRequiredClaimDTO) []identityprovider.RequiredClaim {
-	if len(items) == 0 {
-		return nil
-	}
+func toProviderRequiredClaims(items []providerRequiredClaimDTO) []identityprovider.RequiredClaim {
 	out := make([]identityprovider.RequiredClaim, 0, len(items))
 	for _, item := range items {
-		item.ClaimKey = strings.TrimSpace(item.ClaimKey)
-		item.AllowedValues = normalizeRequiredClaimValues(item.AllowedValues)
-		if item.ClaimKey == "" || len(item.AllowedValues) == 0 {
-			continue
-		}
-		out = append(out, identityprovider.RequiredClaim{
-			ClaimKey:      item.ClaimKey,
-			AllowedValues: item.AllowedValues,
-		})
-	}
-	if len(out) == 0 {
-		return nil
+		out = append(out, identityprovider.RequiredClaim{ClaimKey: item.ClaimKey, AllowedValues: item.AllowedValues})
 	}
 	return out
 }
@@ -316,13 +338,6 @@ func normalizeProviderRequiredClaims(items []providerRequiredClaimDTO) []identit
 func defaultRoleIDFromPtr(value *uint64) uint64 {
 	if value == nil {
 		return 0
-	}
-	return *value
-}
-
-func allowEmailLinkingFromPtr(value *bool) bool {
-	if value == nil {
-		return true
 	}
 	return *value
 }
@@ -352,92 +367,16 @@ func hasProfileSyncPolicy(req upsertProviderRequestDTO) bool {
 	return req.SyncEmail != nil || req.SyncFullName != nil || req.SyncRole != nil || req.DepartmentClaimKey != nil
 }
 
-func normalizeAllowedEmailDomains(items []string) []string {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(items))
-	seen := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		item = strings.ToLower(strings.TrimSpace(item))
-		item = strings.TrimPrefix(item, "@")
-		if item == "" {
-			continue
-		}
-		if _, exists := seen[item]; exists {
-			continue
-		}
-		seen[item] = struct{}{}
-		out = append(out, item)
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-func normalizeRequiredClaims(items []providerRequiredClaimDTO) []providerRequiredClaimDTO {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]providerRequiredClaimDTO, 0, len(items))
-	seen := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		item.ClaimKey = strings.TrimSpace(item.ClaimKey)
-		item.AllowedValues = normalizeRequiredClaimValues(item.AllowedValues)
-		if item.ClaimKey == "" || len(item.AllowedValues) == 0 {
-			continue
-		}
-		key := strings.ToLower(item.ClaimKey) + "|" + strings.ToLower(strings.Join(item.AllowedValues, "|"))
-		if _, exists := seen[key]; exists {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, item)
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-func normalizeRequiredClaimValues(items []string) []string {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(items))
-	seen := make(map[string]struct{}, len(items))
-	for _, item := range items {
-		item = strings.TrimSpace(item)
-		if item == "" {
-			continue
-		}
-		key := strings.ToLower(item)
-		if _, exists := seen[key]; exists {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, item)
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
 func (h Handler) listProviders(r *http.Request) ([]identityprovider.IdentityProvider, *middleware.HTTPError) {
 	items, err := h.ctx.Deps.IamUC.ListIdentityProviders(r.Context(), middleware.RequestContext(r))
 	if err != nil {
-		if err != interfaces.ErrUnavailable {
-			return nil, middleware.MapError(err)
-		}
-		items = nil
+		return nil, middleware.MapError(err)
 	}
 
 	seen := make(map[string]struct{}, len(items))
 	out := make([]identityprovider.IdentityProvider, 0, len(items)+1)
 	for _, item := range items {
-		item.Normalize()
+		item, _ = ssoservice.EffectiveProvider(item, h.ctx.Deps.SSOBootstrapConfig)
 		seen[normalizedProviderKey(item.ProviderKey)] = struct{}{}
 		out = append(out, item)
 	}
@@ -468,14 +407,15 @@ func (h Handler) bootstrapProvider() (identityprovider.IdentityProvider, bool) {
 	provider := identityprovider.IdentityProvider{
 		ProviderKey:         config.ID,
 		Name:                config.Name,
-		Type:                defaultProviderType(config.Type),
+		Type:                config.Type,
+		MetadataOnly:        true,
 		IssuerURL:           config.IssuerURL,
 		ClientID:            config.ClientID,
 		ClientSecret:        config.ClientSecret,
 		RedirectURL:         config.RedirectURL,
-		Scopes:              normalizeScopes(config.Scopes),
-		AllowEmailLinking:   true,
-		AllowedEmailDomains: nil,
+		Scopes:              config.Scopes,
+		AllowEmailLinking:   len(config.AllowedEmailDomains) > 0,
+		AllowedEmailDomains: config.AllowedEmailDomains,
 		RequiredClaims:      nil,
 		Status:              iamstatus.EntityStatusActive,
 	}
@@ -489,41 +429,6 @@ func (h Handler) bootstrapProvider() (identityprovider.IdentityProvider, bool) {
 	return provider, true
 }
 
-func isRuntimeEnabled(item identityprovider.IdentityProvider) bool {
-	return item.Status == iamstatus.EntityStatusActive &&
-		defaultProviderType(item.Type) == "oidc" &&
-		strings.TrimSpace(item.IssuerURL) != "" &&
-		strings.TrimSpace(item.ClientID) != "" &&
-		strings.TrimSpace(item.ClientSecret) != "" &&
-		strings.TrimSpace(item.RedirectURL) != ""
-}
-
-func defaultProviderType(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "" {
-		return "oidc"
-	}
-	return value
-}
-
 func normalizedProviderKey(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
-}
-
-func normalizeScopes(scopes []string) []string {
-	if len(scopes) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(scopes))
-	for _, scope := range scopes {
-		scope = strings.TrimSpace(scope)
-		if scope == "" {
-			continue
-		}
-		out = append(out, scope)
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
 }

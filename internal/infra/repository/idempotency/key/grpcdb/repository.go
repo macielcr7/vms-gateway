@@ -26,6 +26,8 @@ func toAcquireStatus(s idempotencypb.AcquireStatus) idempotencykeyrepo.AcquireSt
 		return idempotencykeyrepo.AcquireStatusAlreadyInProgress
 	case idempotencypb.AcquireStatus_ACQUIRE_STATUS_ALREADY_COMPLETED:
 		return idempotencykeyrepo.AcquireStatusAlreadyCompleted
+	case idempotencypb.AcquireStatus_ACQUIRE_STATUS_OUTCOME_UNKNOWN:
+		return idempotencykeyrepo.AcquireStatusOutcomeUnknown
 	case idempotencypb.AcquireStatus_ACQUIRE_STATUS_HASH_MISMATCH:
 		return idempotencykeyrepo.AcquireStatusHashMismatch
 	default:
@@ -51,7 +53,16 @@ func (r *Repository) AcquireIdempotencyKey(ctx context.Context, rctx requestcont
 	return toAcquireStatus(resp.GetStatus()), cached, nil
 }
 
-func (r *Repository) CompleteIdempotencyKey(ctx context.Context, rctx requestcontext.RequestContext, scope, key string, response map[string]any) error {
+func (r *Repository) BeginIdempotencyExecution(ctx context.Context, rctx requestcontext.RequestContext, scope, key string) error {
+	_, err := r.client.Idempotency.BeginIdempotencyExecution(ctx, &idempotencypb.BeginIdempotencyExecutionRequest{
+		Context:        grpcdbshared.ToCommonRequestContext(rctx),
+		Scope:          scope,
+		IdempotencyKey: key,
+	})
+	return grpcdbshared.MapGRPCError(err)
+}
+
+func (r *Repository) CompleteIdempotencyKey(ctx context.Context, rctx requestcontext.RequestContext, scope, key string, response map[string]any, outcomeUnknown bool) error {
 	st, err := structpb.NewStruct(response)
 	if err != nil {
 		return err
@@ -61,16 +72,7 @@ func (r *Repository) CompleteIdempotencyKey(ctx context.Context, rctx requestcon
 		Scope:          scope,
 		IdempotencyKey: key,
 		ResponseJson:   st,
-	})
-	return grpcdbshared.MapGRPCError(err)
-}
-
-func (r *Repository) FailIdempotencyKey(ctx context.Context, rctx requestcontext.RequestContext, scope, key, errorMessage string) error {
-	_, err := r.client.Idempotency.FailIdempotencyKey(ctx, &idempotencypb.FailIdempotencyKeyRequest{
-		Context:        grpcdbshared.ToCommonRequestContext(rctx),
-		Scope:          scope,
-		IdempotencyKey: key,
-		ErrorMessage:   errorMessage,
+		OutcomeUnknown: outcomeUnknown,
 	})
 	return grpcdbshared.MapGRPCError(err)
 }

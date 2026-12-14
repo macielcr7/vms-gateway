@@ -32,7 +32,7 @@ func TestRunCameraGroupRecordingScheduleJob_CompletesAndPersistsItems(t *testing
 		items: []cameragroupentity.CameraGroup{{
 			ID:        7,
 			DvrID:     10,
-			CameraIDs: []uint64{21, 22},
+			CameraIDs: []uint64{21, 0, 21, 22},
 		}},
 	}
 	bindings := &recordingPolicyBindingRepoSpy{}
@@ -71,8 +71,16 @@ func TestRunCameraGroupRecordingScheduleJob_CompletesAndPersistsItems(t *testing
 	if len(jobRepo.createParams[0].Items) != 2 {
 		t.Fatalf("items=%d", len(jobRepo.createParams[0].Items))
 	}
-	if len(jobRepo.updateItems) != 2 {
-		t.Fatalf("updateItems=%d", len(jobRepo.updateItems))
+	// The job reads its targets once. Matching the existing schedule reads all
+	// visible groups to resolve the camera's effective recording policy.
+	if groupRepo.listCalls != 2 {
+		t.Fatalf("expected one target read and one policy resolution read, got %d", groupRepo.listCalls)
+	}
+	if len(jobRepo.updateItems) != 0 || len(jobRepo.completions) != 1 || len(jobRepo.completions[0].Items) != 2 {
+		t.Fatalf("expected two results in one completion, got completions=%+v individual updates=%d", jobRepo.completions, len(jobRepo.updateItems))
+	}
+	if items := jobRepo.completions[0].Items; items[0].ResourceID != 21 || items[0].ResultMessage != "Agenda #301 atualizada." || items[1].ResourceID != 22 || items[1].Status != "completed" {
+		t.Fatalf("unexpected item results: %+v", items)
 	}
 	if job.Status != "completed" {
 		t.Fatalf("status=%s", job.Status)
@@ -154,8 +162,11 @@ func TestRunCameraGroupRecordingProfileApplyJob_CompletesAndPersistsItems(t *tes
 	if jobRepo.createParams[0].OperationKind != bulkOperationKindCameraGroupRecordingProfile {
 		t.Fatalf("operation kind=%s", jobRepo.createParams[0].OperationKind)
 	}
-	if len(jobRepo.updateItems) != 2 {
-		t.Fatalf("updateItems=%d", len(jobRepo.updateItems))
+	if groupRepo.listCalls != 1 {
+		t.Fatalf("group read %d times while creating and executing the job", groupRepo.listCalls)
+	}
+	if len(jobRepo.updateItems) != 0 || len(jobRepo.completions) != 1 || len(jobRepo.completions[0].Items) != 2 {
+		t.Fatalf("expected two results in one completion, got completions=%+v individual updates=%d", jobRepo.completions, len(jobRepo.updateItems))
 	}
 	if job.Status != "completed" {
 		t.Fatalf("status=%s", job.Status)

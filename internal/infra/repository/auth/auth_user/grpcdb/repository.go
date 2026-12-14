@@ -31,5 +31,6 @@ func (r *Repository) AuthenticateUser(ctx context.Context, rctx requestcontext.R
 		RoleID:              resp.GetRoleId(),
 		CondominiumID:       resp.GetCondominiumId(),
 		ForcePasswordChange: resp.GetForcePasswordChange(),
+		AuthGeneration:      resp.GetAuthGeneration(),
 	}, nil
 }

@@ -2,7 +2,10 @@ package authactivity
 
 import (
 	"fmt"
+	"io"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,7 +82,16 @@ func (h Handler) GetV1SystemAuthActivityExport(c *gin.Context, params openapi.Ge
 			filter.Action = strings.TrimSpace(*params.Action)
 		}
 
-		payload, err := h.ctx.Deps.AuthUC.ExportActivityLogsCSV(r.Context(), middleware.RequestContext(r), filter)
+		file, err := os.CreateTemp("", "vms-auth-activity-*.csv")
+		if err != nil {
+			httpErr := middleware.MapError(err)
+			middleware.WriteError(w, httpErr.Status, httpErr.Code, httpErr.Message, httpErr.Details)
+			return
+		}
+		defer os.Remove(file.Name())
+		defer file.Close()
+
+		size, err := h.ctx.Deps.AuthUC.WriteActivityLogsCSV(r.Context(), middleware.RequestContext(r), filter, file)
 		if err != nil {
 			httpErr := middleware.MapError(err)
 			middleware.WriteError(w, httpErr.Status, httpErr.Code, httpErr.Message, httpErr.Details)
@@ -88,8 +100,9 @@ func (h Handler) GetV1SystemAuthActivityExport(c *gin.Context, params openapi.Ge
 
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", buildAuthActivityExportFilename(filter)))
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(payload)
+		_, _ = io.Copy(w, io.NewSectionReader(file, 0, size))
 	}))
 	handler.ServeHTTP(c.Writer, c.Request)
 }

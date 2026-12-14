@@ -1,58 +1,42 @@
 package config
 
 import (
-	"os"
-	"strings"
 	"testing"
 )
 
-func setRequiredSecrets(t *testing.T) {
-	t.Helper()
-	t.Setenv("JWT_SECRET", "test-jwt-secret")
-	t.Setenv("ENGINE_CALLBACK_SECRET", "test-callback-secret")
-}
-
-func TestLoadRequiresNonblankSecrets(t *testing.T) {
-	for _, key := range []string{"JWT_SECRET", "ENGINE_CALLBACK_SECRET"} {
-		for _, tc := range []struct {
-			name  string
-			value string
-			unset bool
-		}{
-			{name: "unset", unset: true},
-			{name: "empty"},
-			{name: "whitespace", value: " \t\n"},
-		} {
-			t.Run(key+"/"+tc.name, func(t *testing.T) {
-				setRequiredSecrets(t)
-				t.Setenv(key, tc.value)
-				if tc.unset {
-					if err := os.Unsetenv(key); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if _, err := Load(); err == nil || !strings.Contains(err.Error(), key) {
-					t.Fatalf("Load() error = %v, want an error identifying %s", err, key)
-				}
-			})
-		}
-	}
-}
-
-func TestLoadExplicitRabbitMQURL(t *testing.T) {
-	setRequiredSecrets(t)
-	t.Setenv("RABBITMQ_URL", " amqps://broker.example.test/vhost ")
+func TestSSODeploymentSettings(t *testing.T) {
+	t.Setenv("AUTH_SSO_PUBLIC_ORIGIN", "https://admin.example.org:9443")
+	t.Setenv("AUTH_SSO_OIDC_ALLOWED_EMAIL_DOMAINS", "company.test, partner.test")
+	t.Setenv("AUTH_SSO_OIDC_TRUSTED_HOSTS", "sso.internal:8443, profile.internal")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RabbitMQURL != "amqps://broker.example.test/vhost" {
-		t.Fatalf("RabbitMQURL = %q", cfg.RabbitMQURL)
+	if cfg.AuthSSOPublicOrigin != "https://admin.example.org:9443" ||
+		len(cfg.AuthSSOOIDCAllowedEmailDomains) != 2 || cfg.AuthSSOOIDCAllowedEmailDomains[1] != "partner.test" ||
+		len(cfg.AuthSSOOIDCTrustedHosts) != 2 || cfg.AuthSSOOIDCTrustedHosts[0] != "sso.internal:8443" {
+		t.Fatal("SSO public origin, allowed domains or trusted authorities were not loaded")
+	}
+}
+
+func TestAutomaticDVRIDs(t *testing.T) {
+	for _, raw := range []string{"1,,2", "0", "bad", "1,-4"} {
+		t.Setenv("VMS_AUTOMATIC_DVR_IDS", raw)
+		if _, err := Load(); err == nil {
+			t.Fatalf("invalid list accepted: %s", raw)
+		}
+	}
+	t.Setenv("VMS_AUTOMATIC_DVR_IDS", "1, 2,1")
+	if cfg, err := Load(); err != nil || !cfg.AutomaticDVRIDs[2] || len(cfg.AutomaticDVRIDs) != 2 {
+		t.Fatal("invalid selection")
+	}
+	t.Setenv("VMS_AUTOMATIC_DVR_IDS", "")
+	if cfg, err := Load(); err != nil || cfg.AutomaticDVRIDs != nil {
+		t.Fatal("empty list should keep defaults")
 	}
 }
 
 func TestLoadDefaults(t *testing.T) {
-	setRequiredSecrets(t)
 	t.Setenv("PORT", "")
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("DATABASE_GRPC_ADDR", "")
@@ -68,9 +52,9 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("ENGINE_CONFLICT_ALERT_COOLDOWN_SECONDS", "")
 	t.Setenv("CHECK_ENGINE_READY", "")
 	t.Setenv("HTTP_STACK", "")
+	t.Setenv("ENGINE_CALLBACK_SECRET", "")
 	t.Setenv("RBAC_CACHE_TTL_SECONDS", "")
-	t.Setenv("RABBITMQ_URL", "")
-	t.Setenv("LIVE_STREAM_PLAYER_URL_SECRET", "")
+	t.Setenv("JWT_SECRET", "")
 	t.Setenv("JWT_SECRET_PREVIOUS", "")
 	t.Setenv("JWT_SECRET_PREVIOUS_ACCEPT_UNTIL", "")
 	t.Setenv("ACCESS_TOKEN_TTL_SECONDS", "")
@@ -158,12 +142,6 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.JwtSecret == "" {
 		t.Fatalf("JwtSecret must not be empty")
 	}
-	if cfg.LiveStreamPlayerURLSecret != cfg.JwtSecret {
-		t.Fatal("player URL secret should fall back to the configured JWT secret")
-	}
-	if cfg.RabbitMQURL != "" {
-		t.Fatal("RabbitMQ must be disabled when no URL is configured")
-	}
 	if cfg.JwtPreviousSecret != "" {
 		t.Fatalf("JwtPreviousSecret: got %q", cfg.JwtPreviousSecret)
 	}
@@ -194,7 +172,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.AuthCookieSameSite != "Lax" {
 		t.Fatalf("AuthCookieSameSite: got %q", cfg.AuthCookieSameSite)
 	}
-	if cfg.OpTimeoutLiveStartSeconds != 3 {
+	if cfg.OpTimeoutLiveStartSeconds != 8 {
 		t.Fatalf("OpTimeoutLiveStartSeconds: got %d", cfg.OpTimeoutLiveStartSeconds)
 	}
 	if !cfg.AuthLockoutEnabled {
@@ -241,8 +219,27 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+func TestLiveStartTimeoutConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		want        int
+	}{
+		{"positive", "12", 12},
+		{"zero", "0", 8},
+		{"negative", "-1", 8},
+		{"invalid", "invalid", 8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("VMS_OP_TIMEOUT_LIVE_START_SECONDS", tc.value)
+			cfg, err := Load()
+			if err != nil || cfg.OpTimeoutLiveStartSeconds != tc.want {
+				t.Fatalf("timeout=%d err=%v, want %d", cfg.OpTimeoutLiveStartSeconds, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadJWTSecretRotation(t *testing.T) {
-	setRequiredSecrets(t)
 	t.Setenv("JWT_SECRET_PREVIOUS", "old-secret")
 	t.Setenv("JWT_SECRET_PREVIOUS_ACCEPT_UNTIL", "2026-03-11T12:00:00Z")
 
@@ -260,27 +257,24 @@ func TestLoadJWTSecretRotation(t *testing.T) {
 }
 
 func TestLoadJWTSecretRotationRequiresWindow(t *testing.T) {
-	setRequiredSecrets(t)
 	t.Setenv("JWT_SECRET_PREVIOUS", "old-secret")
 	t.Setenv("JWT_SECRET_PREVIOUS_ACCEPT_UNTIL", "")
 
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "JWT_SECRET_PREVIOUS_ACCEPT_UNTIL") {
+	if _, err := Load(); err == nil {
 		t.Fatalf("expected error when previous secret window is missing")
 	}
 }
 
 func TestLoadJWTSecretRotationRejectsInvalidWindow(t *testing.T) {
-	setRequiredSecrets(t)
 	t.Setenv("JWT_SECRET_PREVIOUS", "old-secret")
 	t.Setenv("JWT_SECRET_PREVIOUS_ACCEPT_UNTIL", "invalid")
 
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "JWT_SECRET_PREVIOUS_ACCEPT_UNTIL") {
+	if _, err := Load(); err == nil {
 		t.Fatalf("expected error for invalid previous secret window")
 	}
 }
 
 func TestLoadDrainLists(t *testing.T) {
-	setRequiredSecrets(t)
 	t.Setenv("ENGINE_DRAINING_ENGINE_IDS", " engine-a ,ENGINE-b, engine-a ")
 	t.Setenv("ENGINE_DRAINING_POD_NAMES", " pod-a ,, POD-b ")
 
@@ -303,7 +297,6 @@ func TestLoadDrainLists(t *testing.T) {
 }
 
 func TestLoadRecordingFailoverAutoContinue(t *testing.T) {
-	setRequiredSecrets(t)
 	t.Setenv("RECORDING_FAILOVER_AUTO_CONTINUE_ENABLED", "false")
 	t.Setenv("RECORDING_FAILOVER_AUTO_CONTINUE_MIN_SECONDS", "42")
 

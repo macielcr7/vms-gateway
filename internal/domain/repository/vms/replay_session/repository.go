@@ -10,6 +10,8 @@ import (
 )
 
 type ListFilter struct {
+	From     *time.Time
+	To       *time.Time
 	DvrID    uint64
 	CameraID uint64
 	Status   string
@@ -21,5 +23,14 @@ type Repository interface {
 	CreateReplaySession(ctx context.Context, rctx requestcontext.RequestContext, dvrID, cameraID, userID uint64, start, end time.Time, filePath string) (replaysessionentity.ReplaySession, error)
 	GetReplaySession(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64) (replaysessionentity.ReplaySession, error)
 	UpdateReplaySessionStatus(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64, status, conversionError, sourceFrameRate string) error
-	ResetReplaySessionForRecover(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64) error
+}
+
+type CaptureResult struct {
+	Accepted bool
+	Changed  bool
+}
+
+type CaptureRepository interface {
+	ReserveReplayRecovery(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID, expectedGeneration uint64) (replaysessionentity.ReplaySession, bool, error)
+	UpdateReplayCapture(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID, generation uint64, status, captureError, sourceFrameRate string) (CaptureResult, error)
 }

@@ -159,7 +159,7 @@ A alteração da versão do hash requer rollout coordenado com o Scheduler.
 | --- | --- | --- | --- |
 | `VMS_OP_TIMEOUT_PER_CAMERA_SECONDS` | Opcional | `10` | Timeout por câmera em operações batch. |
 | `VMS_OP_TIMEOUT_GLOBAL_SECONDS` | Opcional | `30` | Timeout global da operação VMS. |
-| `VMS_OP_TIMEOUT_LIVE_START_SECONDS` | Opcional | `3` | Timeout dedicado para `start live`, separado do batch genérico para falhar rápido quando o engine ficar preso na abertura do stream. |
+| `VMS_OP_TIMEOUT_LIVE_START_SECONDS` | Opcional | `8` | Limite de `StartLive` por câmera após a criação da sessão, compartilhado com o fallback de perfil e sujeito ao prazo global e ao cancelamento do chamador. |
 | `REPLAY_MAX_RANGE_CACHE_TTL_SECONDS` | Opcional | `60` | TTL do cache local de `replay.max_range_seconds`. |
 | `DOWNLOAD_TIME_MAX_RANGE_SECONDS` | Opcional | `3600` | Fallback de janela máxima quando `system_config` falha. |
 | `LIVE_STREAM_SESSION_TTL_SECONDS` | Opcional | `90` | TTL da sessão explícita de live no banco. |
@@ -205,3 +205,14 @@ A alteração da versão do hash requer rollout coordenado com o Scheduler.
 - O Compose incluído não inicia o Engine; configure um endpoint alcançável pelo contêiner quando precisar de operações VMS.
 - Ajuste `RATE_LIMIT_RPS_PUBLIC`, `RATE_LIMIT_BURST_PUBLIC`, `RATE_LIMIT_RPS_AUTH`, `RATE_LIMIT_BURST_AUTH`, `RATE_LIMIT_RPS_MEDIA_PUBLIC` e `RATE_LIMIT_BURST_MEDIA_PUBLIC` ao tráfego de produção.
 - O modo `kubernetes` exige RBAC e descoberta operacional corretos; em dev local o padrão continua sendo `single`.
+
+## Provedores de identidade e seleção de DVRs
+
+No Compose, as opções adicionais do processo ficam em `.env.runtime`.
+
+| Variável | Uso | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `AUTH_SSO_OIDC_ALLOWED_EMAIL_DOMAINS` | Opcional | vazio | Domínios exatos separados por vírgula para o provedor de ambiente. Sem domínios, prepare o primeiro vínculo pelo identificador externo no painel. Com domínios, a associação automática exige e-mail verificado e uma única conta ativa correspondente. |
+| `AUTH_SSO_OIDC_TRUSTED_HOSTS` | Opcional | vazio | Lista de destinos HTTPS internos do provedor autorizados para descoberta e autenticação. Separe por vírgula e inclua a porta se diferente de 443, como `sso.intra.example:8443`. A exceção é por nome e porta, sem curingas. Inclua também destinos internos distintos anunciados pelo emissor. A verificação do certificado permanece ativa. |
+| `AUTH_SSO_PUBLIC_ORIGIN` | Recomendada em produção | vazio | Origem pública do Admin UI, incluindo o esquema e eventual porta, sem caminho. O gateway valida os retornos cadastrados pelo painel contra essa origem. Se omitida, compara o host e a porta da requisição, preservados pelos proxies do projeto. |
+| `VMS_AUTOMATIC_DVR_IDS` | Opcional | vazio | IDs positivos de DVR separados por vírgula para a pré-carga e a recuperação automática de lives. Em branco, inclui todos os DVRs elegíveis. |

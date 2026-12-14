@@ -72,7 +72,9 @@ func (s desiredLiveCamerasRepoStub) ListCamerasByDvr(_ context.Context, _ reques
 }
 
 type desiredLiveSessionsRepoStub struct {
-	countByCameraID    map[uint64]uint32
+	activeByDVR        map[uint64][]livestreamsessionentity.LiveStreamSession
+	listCalls          *[]livestreamsessionrepo.ListFilter
+	total              uint64
 	sessionsByCameraID map[uint64][]livestreamsessionentity.LiveStreamSession
 }
 
@@ -80,8 +82,25 @@ func (s desiredLiveSessionsRepoStub) CreateLiveStreamSession(context.Context, re
 	panic("not used")
 }
 
-func (s desiredLiveSessionsRepoStub) ListLiveStreamSessions(_ context.Context, _ requestcontext.RequestContext, _ pagination.Pagination, filter livestreamsessionrepo.ListFilter) ([]livestreamsessionentity.LiveStreamSession, pagination.Meta, error) {
-	return s.sessionsByCameraID[filter.CameraID], pagination.Meta{}, nil
+func (s desiredLiveSessionsRepoStub) ListLiveStreamSessions(_ context.Context, _ requestcontext.RequestContext, p pagination.Pagination, filter livestreamsessionrepo.ListFilter) ([]livestreamsessionentity.LiveStreamSession, pagination.Meta, error) {
+	if !filter.OnlyActive {
+		panic("must exclude inactive sessions")
+	}
+	if s.listCalls != nil {
+		*s.listCalls = append(*s.listCalls, filter)
+	}
+	if filter.CameraID == 0 {
+		return s.activeByDVR[filter.DvrID], pagination.Meta{Total: s.total}, nil
+	}
+	var sessions []livestreamsessionentity.LiveStreamSession
+	for _, session := range s.sessionsByCameraID[filter.CameraID] {
+		if filter.DvrID == 0 || session.DvrID == filter.DvrID {
+			sessions = append(sessions, session)
+		}
+	}
+	total := uint64(len(sessions))
+	start := min(uint64(p.Page-1)*uint64(p.PerPage), total)
+	return sessions[start:min(start+uint64(p.PerPage), total)], pagination.Meta{Total: total}, nil
 }
 
 func (s desiredLiveSessionsRepoStub) GetLiveStreamSession(context.Context, requestcontext.RequestContext, uint64) (livestreamsessionentity.LiveStreamSession, error) {
@@ -100,8 +119,8 @@ func (s desiredLiveSessionsRepoStub) DeleteLiveStreamSession(context.Context, re
 	panic("not used")
 }
 
-func (s desiredLiveSessionsRepoStub) CountActiveLiveStreamSessionsByCamera(_ context.Context, _ requestcontext.RequestContext, cameraID uint64) (uint32, error) {
-	return s.countByCameraID[cameraID], nil
+func (s desiredLiveSessionsRepoStub) CountActiveLiveStreamSessionsByCamera(context.Context, requestcontext.RequestContext, uint64) (uint32, error) {
+	panic("camera-only count includes sessions from a previous DVR")
 }
 
 func (s desiredLiveSessionsRepoStub) ListExpiredLiveStreamSessions(context.Context, requestcontext.RequestContext, uint32) ([]livestreamsessionentity.LiveStreamSession, error) {
@@ -140,14 +159,9 @@ func TestListDesiredLiveDvrs_FiltersAndSortsDesiredCameras(t *testing.T) {
 			},
 		},
 		LiveStreamSessions: desiredLiveSessionsRepoStub{
-			countByCameraID: map[uint64]uint32{
-				11: 3,
-				20: 1,
-			},
-			sessionsByCameraID: map[uint64][]livestreamsessionentity.LiveStreamSession{
-				20: {
-					{ID: 99, DvrID: 2, CameraID: 20, EffectiveStreamType: camera.StreamTypeSub},
-				},
+			activeByDVR: map[uint64][]livestreamsessionentity.LiveStreamSession{
+				1: {{ID: 1, DvrID: 1, CameraID: 11}, {ID: 2, DvrID: 1, CameraID: 11}, {ID: 3, DvrID: 1, CameraID: 11}},
+				2: {{ID: 99, DvrID: 2, CameraID: 20, EffectiveStreamType: camera.StreamTypeSub}},
 			},
 		},
 		GlobalTimeout: time.Second,
@@ -193,5 +207,78 @@ func TestListDesiredLiveDvrs_FiltersAndSortsDesiredCameras(t *testing.T) {
 	}
 	if second[0].StreamType != 2 {
 		t.Fatalf("second[0].stream_type=%d want 2", second[0].StreamType)
+	}
+}
+
+func TestDesiredLiveViewersUsesOneReadAndFirstExplicitProfile(t *testing.T) {
+	var calls []livestreamsessionrepo.ListFilter
+	cams := make([]camera.Camera, 64)
+	for i := range cams {
+		cams[i] = camera.Camera{ID: uint64(i + 1), DvrID: 7, Status: camera.CameraStatusActive, StreamingEnabled: true}
+	}
+	uc := Usecase{LiveStreamSessions: desiredLiveSessionsRepoStub{listCalls: &calls, activeByDVR: map[uint64][]livestreamsessionentity.LiveStreamSession{
+		7: {
+			{ID: 4, DvrID: 7, CameraID: 6},
+			{ID: 3, DvrID: 7, CameraID: 6, EffectiveStreamType: camera.StreamTypeSub, RequestedStreamType: camera.StreamTypeMain},
+			{ID: 2, DvrID: 7, CameraID: 6, EffectiveStreamType: camera.StreamTypeMain},
+			{ID: 1, DvrID: 8, CameraID: 13, EffectiveStreamType: camera.StreamTypeSub},
+		},
+	}}}
+	v, err := uc.desiredLiveViewers(t.Context(), requestcontext.RequestContext{}, 7, cams)
+	if err != nil || len(calls) != 1 || calls[0].DvrID != 7 || len(v) != 1 || v[6].count != 3 || v[6].profile != camera.StreamTypeSub {
+		t.Fatalf("calls=%v viewers=%v err=%v", calls, v, err)
+	}
+}
+
+func TestDesiredLiveViewersDoesNotTreatTruncatedPageAsIdle(t *testing.T) {
+	cams := []camera.Camera{{ID: 30, DvrID: 7, Status: camera.CameraStatusActive, StreamingEnabled: true}}
+	for _, n := range []int{0, 100} {
+		uc := Usecase{LiveStreamSessions: desiredLiveSessionsRepoStub{total: 101, activeByDVR: map[uint64][]livestreamsessionentity.LiveStreamSession{7: make([]livestreamsessionentity.LiveStreamSession, n)},
+			sessionsByCameraID: map[uint64][]livestreamsessionentity.LiveStreamSession{30: {{ID: 1, DvrID: 7, CameraID: 30, RequestedStreamType: camera.StreamTypeSub}}},
+		}}
+		v, err := uc.desiredLiveViewers(t.Context(), requestcontext.RequestContext{}, 7, cams)
+		if err != nil || v[30].count != 1 || v[30].profile != camera.StreamTypeSub {
+			t.Fatalf("viewers=%v err=%v", v, err)
+		}
+	}
+}
+
+func TestDesiredLiveViewersFallbackExcludesSessionsFromPreviousDVR(t *testing.T) {
+	cams := []camera.Camera{
+		{ID: 30, DvrID: 7, Status: camera.CameraStatusActive, StreamingEnabled: true},
+		{ID: 31, DvrID: 7, Status: camera.CameraStatusActive, StreamingEnabled: true},
+	}
+	sessions := []livestreamsessionentity.LiveStreamSession{
+		{ID: 102, DvrID: 8, CameraID: 30, EffectiveStreamType: camera.StreamTypeMain},
+	}
+	for id := uint64(101); id > 1; id-- {
+		sessions = append(sessions, livestreamsessionentity.LiveStreamSession{ID: id, DvrID: 7, CameraID: 30})
+	}
+	sessions = append(sessions, livestreamsessionentity.LiveStreamSession{ID: 1, DvrID: 7, CameraID: 30, EffectiveStreamType: camera.StreamTypeSub})
+	uc := Usecase{LiveStreamSessions: desiredLiveSessionsRepoStub{
+		total:       101,
+		activeByDVR: map[uint64][]livestreamsessionentity.LiveStreamSession{7: sessions[1:101]},
+		sessionsByCameraID: map[uint64][]livestreamsessionentity.LiveStreamSession{
+			30: sessions,
+			31: {{ID: 103, DvrID: 8, CameraID: 31, EffectiveStreamType: camera.StreamTypeMain}},
+		},
+	}}
+	v, err := uc.desiredLiveViewers(t.Context(), requestcontext.RequestContext{}, 7, cams)
+	if err != nil || len(v) != 1 || v[30].count != 101 || v[30].profile != camera.StreamTypeSub {
+		t.Fatalf("viewers=%v err=%v", v, err)
+	}
+}
+
+func TestDesiredLiveViewersSkipsExcludedDVR(t *testing.T) {
+	var calls []livestreamsessionrepo.ListFilter
+	uc := Usecase{
+		AutomaticDVRIDs:    map[uint64]bool{7: true},
+		Dvrs:               desiredLiveDvrsRepoStub{listPageByNumber: map[uint32][]dvr.Dvr{1: {{ID: 8, Status: dvr.DvrStatusActive}}}},
+		Cameras:            desiredLiveCamerasRepoStub{camerasByDvrID: map[uint64][]camera.Camera{8: {{ID: 9, DvrID: 8, Status: camera.CameraStatusActive, StreamingEnabled: true, ContinuousStreamEnabled: true}}}},
+		LiveStreamSessions: desiredLiveSessionsRepoStub{listCalls: &calls}, GlobalTimeout: time.Second,
+	}
+	out, err := uc.ListDesiredLiveDvrs(t.Context(), requestcontext.RequestContext{})
+	if err != nil || len(out) > 0 || len(calls) > 0 {
+		t.Fatalf("unexpected excluded DVR calls %v err=%v", calls, err)
 	}
 }

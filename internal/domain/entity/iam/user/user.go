@@ -22,6 +22,7 @@ type User struct {
 	Status              status.EntityStatus `valid:"in(active|inactive)"`
 	LastLogin           time.Time
 	PasswordChangedAt   time.Time
+	AuthGeneration      uint64 `json:"-"`
 	ForcePasswordChange bool
 	CreatedAt           time.Time
 	UpdatedAt           time.Time

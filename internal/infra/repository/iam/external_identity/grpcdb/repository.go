@@ -23,6 +23,10 @@ func New(client *grpcdbshared.Client) *Repository {
 }
 
 func (r *Repository) ListExternalIdentities(ctx context.Context, rctx requestcontext.RequestContext, p domainpagination.Pagination, filter externalidentityrepo.ListFilter) ([]externalidentity.ExternalIdentity, domainpagination.Meta, error) {
+	query := filter.Query
+	if query == "" {
+		query = p.Query
+	}
 	resp, err := r.client.IAM.ListExternalIdentities(ctx, &iampb.ListExternalIdentitiesRequest{
 		Context: grpcdbshared.ToCommonRequestContext(rctx),
 		Pagination: &iampb.PaginationRequest{
@@ -30,7 +34,7 @@ func (r *Repository) ListExternalIdentities(ctx context.Context, rctx requestcon
 			PerPage: p.PerPage,
 			Sort:    p.Sort,
 			Order:   p.Order,
-			Query:   p.Query,
+			Query:   query,
 		},
 		IdentityProviderId:      filter.IdentityProviderID,
 		DelegatedAssignableOnly: filter.DelegatedAssignableOnly,
@@ -45,9 +49,11 @@ func (r *Repository) ListExternalIdentities(ctx context.Context, rctx requestcon
 		}
 		items = append(items, toDomainExternalIdentity(item))
 	}
-	meta := domainpagination.Meta{}
-	if resp.GetMeta() != nil {
-		meta = domainpagination.Meta{Page: resp.Meta.Page, PerPage: resp.Meta.PerPage, Total: resp.Meta.Total}
+	meta := domainpagination.Meta{
+		Page:        resp.GetMeta().GetPage(),
+		PerPage:     resp.GetMeta().GetPerPage(),
+		Total:       resp.GetMeta().GetTotal(),
+		UniqueUsers: resp.GetUniqueUsers(),
 	}
 	return items, meta, nil
 }
@@ -96,11 +102,12 @@ func (r *Repository) GetExternalIdentityByProviderUser(ctx context.Context, rctx
 	return toDomainExternalIdentity(resp.GetExternalIdentity()), nil
 }
 
-func (r *Repository) RebindExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID uint64) (externalidentity.ExternalIdentity, error) {
+func (r *Repository) RebindExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID, expectedUserID uint64) (externalidentity.ExternalIdentity, error) {
 	resp, err := r.client.IAM.RebindExternalIdentity(ctx, &iampb.RebindExternalIdentityRequest{
 		Context:            grpcdbshared.ToCommonRequestContext(rctx),
 		ExternalIdentityId: externalIdentityID,
 		UserId:             userID,
+		ExpectedUserId:     expectedUserID,
 	})
 	if err != nil {
 		return externalidentity.ExternalIdentity{}, grpcdbshared.MapGRPCError(err)
@@ -111,10 +118,11 @@ func (r *Repository) RebindExternalIdentity(ctx context.Context, rctx requestcon
 	return toDomainExternalIdentity(resp.GetExternalIdentity()), nil
 }
 
-func (r *Repository) DeleteExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) error {
+func (r *Repository) DeleteExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, expectedUserID uint64) error {
 	_, err := r.client.IAM.DeleteExternalIdentity(ctx, &iampb.DeleteExternalIdentityRequest{
 		Context:            grpcdbshared.ToCommonRequestContext(rctx),
 		ExternalIdentityId: externalIdentityID,
+		ExpectedUserId:     expectedUserID,
 	})
 	if err != nil {
 		return grpcdbshared.MapGRPCError(err)
@@ -124,13 +132,16 @@ func (r *Repository) DeleteExternalIdentity(ctx context.Context, rctx requestcon
 
 func (r *Repository) UpsertExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, in externalidentityrepo.UpsertInput) (externalidentity.ExternalIdentity, error) {
 	resp, err := r.client.IAM.UpsertExternalIdentity(ctx, &iampb.UpsertExternalIdentityRequest{
-		Context:            grpcdbshared.ToCommonRequestContext(rctx),
-		IdentityProviderId: in.IdentityProviderID,
-		UserId:             in.UserID,
-		ExternalSubject:    in.ExternalSubject,
-		ExternalEmail:      in.ExternalEmail,
-		ExternalName:       in.ExternalName,
-		LastLoginAt:        timeToTimestamp(in.LastLoginAt),
+		CreateOnly:                 in.CreateOnly,
+		ExpectedExternalIdentityId: in.ExpectedExternalIdentityID,
+		ExpectedIssuer:             in.ExpectedIssuer,
+		Context:                    grpcdbshared.ToCommonRequestContext(rctx),
+		IdentityProviderId:         in.IdentityProviderID,
+		UserId:                     in.UserID,
+		ExternalSubject:            in.ExternalSubject,
+		ExternalEmail:              in.ExternalEmail,
+		ExternalName:               in.ExternalName,
+		LastLoginAt:                timeToTimestamp(in.LastLoginAt),
 	})
 	if err != nil {
 		return externalidentity.ExternalIdentity{}, grpcdbshared.MapGRPCError(err)

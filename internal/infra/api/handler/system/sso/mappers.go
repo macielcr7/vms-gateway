@@ -11,29 +11,41 @@ import (
 
 func toOpenAPIIdentityProvider(item identityprovider.IdentityProvider, runtimeEnabled bool) openapi.SystemSsoIdentityProvider {
 	roleClaimKey := stringPtrIfNonEmpty(item.RoleClaimKey)
-	roleMappings := toOpenAPIIdentityProviderRoleMappings(item.RoleMappings)
+	source := openapi.SystemSsoIdentityProviderSourceDatabase
+	if item.MetadataOnly || item.ID == 0 {
+		source = openapi.SystemSsoIdentityProviderSourceEnvironment
+	}
+	var testSuccess *bool
+	if !item.LastTestAt.IsZero() {
+		testSuccess = &item.LastTestSuccess
+	}
 	return openapi.SystemSsoIdentityProvider{
-		Id:                  int64PtrIfNonZero(item.ID),
-		ProviderKey:         item.ProviderKey,
-		Name:                item.Name,
-		ProviderType:        item.Type,
-		IssuerUrl:           item.IssuerURL,
-		ClientId:            item.ClientID,
-		RedirectUrl:         item.RedirectURL,
-		Scopes:              item.Scopes,
-		AllowEmailLinking:   item.AllowEmailLinking,
-		AllowedEmailDomains: item.AllowedEmailDomains,
-		RequiredClaims:      toOpenAPIIdentityProviderRequiredClaims(item.RequiredClaims),
-		SyncEmail:           item.SyncEmail,
-		SyncFullName:        item.SyncFullName,
-		SyncRole:            item.SyncRole,
-		DepartmentClaimKey:  stringPtrIfNonEmpty(item.DepartmentClaimKey),
-		HasClientSecret:     item.ClientSecret != "",
-		Status:              openapi.SystemSsoIdentityProviderStatus(item.Status),
-		RuntimeEnabled:      runtimeEnabled,
-		RoleClaimKey:        roleClaimKey,
-		DefaultRoleId:       int64PtrIfNonZero(item.DefaultRoleID),
-		RoleMappings:        roleMappings,
+		Source:                source,
+		LastTestAt:            sharedhandler.TimePtrIfNonZero(item.LastTestAt),
+		LastTestSuccess:       testSuccess,
+		LastTestMessage:       stringPtrIfNonEmpty(item.LastTestMessage),
+		Id:                    int64PtrIfNonZero(item.ID),
+		ProviderKey:           item.ProviderKey,
+		Name:                  item.Name,
+		ProviderType:          item.Type,
+		IssuerUrl:             item.IssuerURL,
+		ClientId:              item.ClientID,
+		RedirectUrl:           item.RedirectURL,
+		Scopes:                append([]string{}, item.Scopes...),
+		AllowEmailLinking:     item.AllowEmailLinking,
+		AllowedEmailDomains:   append([]string{}, item.AllowedEmailDomains...),
+		RequiredClaims:        toOpenAPIIdentityProviderRequiredClaims(item.RequiredClaims),
+		SyncEmail:             item.SyncEmail,
+		SyncFullName:          item.SyncFullName,
+		SyncRole:              item.SyncRole,
+		DepartmentClaimKey:    stringPtrIfNonEmpty(item.DepartmentClaimKey),
+		HasClientSecret:       item.ClientSecret != "" || item.CredentialUnavailable,
+		CredentialUnavailable: &item.CredentialUnavailable,
+		Status:                openapi.SystemSsoIdentityProviderStatus(item.Status),
+		RuntimeEnabled:        runtimeEnabled,
+		RoleClaimKey:          roleClaimKey,
+		DefaultRoleId:         int64PtrIfNonZero(item.DefaultRoleID),
+		RoleMappings:          toOpenAPIIdentityProviderRoleMappings(item.RoleMappings),
 	}
 }
 
@@ -45,16 +57,13 @@ func toOpenAPIIdentityProviderRequiredClaims(items []identityprovider.RequiredCl
 	for _, item := range items {
 		out = append(out, openapi.SystemSsoIdentityProviderRequiredClaim{
 			ClaimKey:      item.ClaimKey,
-			AllowedValues: item.AllowedValues,
+			AllowedValues: append([]string{}, item.AllowedValues...),
 		})
 	}
 	return out
 }
 
-func toOpenAPIIdentityProviderRoleMappings(items []identityprovider.RoleClaimMapping) *[]openapi.SystemSsoIdentityProviderRoleMapping {
-	if len(items) == 0 {
-		return nil
-	}
+func toOpenAPIIdentityProviderRoleMappings(items []identityprovider.RoleClaimMapping) []openapi.SystemSsoIdentityProviderRoleMapping {
 	out := make([]openapi.SystemSsoIdentityProviderRoleMapping, 0, len(items))
 	for _, item := range items {
 		out = append(out, openapi.SystemSsoIdentityProviderRoleMapping{
@@ -62,7 +71,7 @@ func toOpenAPIIdentityProviderRoleMappings(items []identityprovider.RoleClaimMap
 			RoleId:     int64(item.RoleID),
 		})
 	}
-	return &out
+	return out
 }
 
 func toOpenAPIExternalIdentity(item externalidentity.ExternalIdentity) openapi.SystemSsoExternalIdentity {

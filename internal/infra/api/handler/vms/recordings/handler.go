@@ -62,7 +62,10 @@ func (h Handler) GetV1VmsRecordings(c *gin.Context, params openapi.GetV1VmsRecor
 			return 0, nil, httpErr
 		}
 
-		filter := recordingrepo.ListFilter{Query: p.Query}
+		if httpErr := vmsshared.ValidateMediaWindowQuery(r.URL.Query()); httpErr != nil {
+			return 0, nil, httpErr
+		}
+		filter := recordingrepo.ListFilter{Query: p.Query, From: params.From, To: params.To}
 		if params.DvrId != nil {
 			if httpErr := shared.ValidateStruct(struct {
 				DvrID int64 `json:"dvr_id" valid:"required~must be greater than 0,positive"`
@@ -428,16 +431,21 @@ func (h Handler) PostV1VmsRecordingsRecover(c *gin.Context) {
 
 func toOpenAPIRecording(item recording.Recording) openapi.Recording {
 	output := openapi.Recording{
-		Id:               int64(item.ID),
-		DvrId:            int64(item.DvrID),
-		CameraId:         int64(item.CameraID),
-		UserId:           int64(item.UserID),
-		DurationSeconds:  int(item.DurationSeconds),
-		StartTime:        item.StartTime,
-		EndTime:          item.EndTime,
-		RecordingType:    normalizeRecordingTypeForAPI(item.RecordingType),
-		Status:           normalizeRecordingStatusForAPI(item.Status),
-		ConversionStatus: normalizeRecordingConversionStatusForAPI(item.ConversionStatus),
+		Mp4DurationSeconds: item.Mp4DurationSeconds,
+		Id:                 int64(item.ID),
+		DvrId:              int64(item.DvrID),
+		CameraId:           int64(item.CameraID),
+		UserId:             int64(item.UserID),
+		DurationSeconds:    int(item.DurationSeconds),
+		StartTime:          item.StartTime,
+		EndTime:            item.EndTime,
+		RecordingType:      normalizeRecordingTypeForAPI(item.RecordingType),
+		Status:             normalizeRecordingStatusForAPI(item.Status),
+		ConversionStatus:   normalizeRecordingConversionStatusForAPI(item.ConversionStatus),
+	}
+	if item.CapturedDurationMS != nil && *item.CapturedDurationMS > 0 {
+		value := int64(*item.CapturedDurationMS)
+		output.CapturedDurationMs = &value
 	}
 	if effective := effectiveRecordingFilePath(item); effective != "" {
 		output.FilePath = &effective

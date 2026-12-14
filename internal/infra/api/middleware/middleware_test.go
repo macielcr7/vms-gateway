@@ -206,7 +206,7 @@ type fakeSessionRepo struct {
 	getFn func(ctx context.Context, rctx requestcontext.RequestContext, sessionID uint64) (sessionentity.Session, error)
 }
 
-func (f fakeSessionRepo) CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error) {
+func (f fakeSessionRepo) CreateSession(ctx context.Context, rctx requestcontext.RequestContext, userID, authGeneration uint64, refreshTokenHash string, expiresAt time.Time, ipAddress, userAgent string) (uint64, error) {
 	return 0, nil
 }
 
@@ -248,6 +248,33 @@ func TestMiddlewares_WrapAuth_RejectsInactiveSession(t *testing.T) {
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusUnauthorized {
 		t.Fatalf("status=%d", rr.Code)
+	}
+}
+
+func TestWrapAuth_CurrentPasswordPolicyOverridesBearerAndFallback(t *testing.T) {
+	sess := sessionentity.Session{SessionID: 11, UserID: 22, RoleID: 1, IsActive: true, ExpiresAt: time.Now().Add(time.Hour)}
+	mw := New(config.Config{}, fakeTokenVerifier{verifyFn: func(string, time.Time) (sessionentity.Session, error) {
+		return sessionentity.Session{SessionID: 11, UserID: 22, RoleID: 1}, nil
+	}}, fakeSessionRepo{getFn: func(context.Context, requestcontext.RequestContext, uint64) (sessionentity.Session, error) {
+		return sess, nil
+	}}, nil, nil, nil, nil, nil)
+	allowed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	for _, tc := range []struct {
+		route  string
+		forced bool
+		status int
+	}{
+		{"cameras.list", false, 204}, {"cameras.list", true, 403}, {"auth.me.get.other", true, 403},
+		{"auth.logout", true, 204}, {"auth.me.password.change", true, 204}, {"auth.me.get", true, 204},
+	} {
+		sess.ForcePasswordChange = tc.forced
+		req := httptest.NewRequest(http.MethodGet, "/v1/auth/me", nil)
+		req.Header.Set("Authorization", "Bearer token")
+		rr := httptest.NewRecorder()
+		mw.WrapAuthWithFallback(tc.route, "", allowed, allowed).ServeHTTP(rr, req)
+		if rr.Code != tc.status || tc.status == 403 && !strings.Contains(rr.Body.String(), "password_change_required") {
+			t.Fatalf("route %s forced=%v status=%d", tc.route, tc.forced, rr.Code)
+		}
 	}
 }
 

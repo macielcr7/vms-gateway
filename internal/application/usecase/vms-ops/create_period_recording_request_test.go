@@ -64,9 +64,10 @@ func (s cameraRepoStub) ListCamerasByDvr(context.Context, requestcontext.Request
 }
 
 type periodRecordingRepoSpy struct {
-	created periodrecordingrequestentity.PeriodRecordingRequest
-	err     error
-	input   struct {
+	assisted bool
+	created  periodrecordingrequestentity.PeriodRecordingRequest
+	err      error
+	input    struct {
 		dvrID     uint64
 		cameraID  uint64
 		userID    uint64
@@ -79,7 +80,8 @@ type periodRecordingRepoSpy struct {
 func (s *periodRecordingRepoSpy) ListPeriodRecordingRequests(context.Context, requestcontext.RequestContext, pagination.Pagination, periodrecordingrequestrepo.ListFilter) ([]periodrecordingrequestentity.PeriodRecordingRequest, pagination.Meta, error) {
 	panic("unexpected call")
 }
-func (s *periodRecordingRepoSpy) CreatePeriodRecordingRequest(_ context.Context, _ requestcontext.RequestContext, dvrID, cameraID, userID uint64, start, end, releaseAt time.Time) (periodrecordingrequestentity.PeriodRecordingRequest, error) {
+func (s *periodRecordingRepoSpy) CreatePeriodRecordingRequest(_ context.Context, _ requestcontext.RequestContext, dvrID, cameraID, userID uint64, start, end, releaseAt time.Time, assisted bool) (periodrecordingrequestentity.PeriodRecordingRequest, error) {
+	s.assisted = assisted
 	s.input.dvrID = dvrID
 	s.input.cameraID = cameraID
 	s.input.userID = userID
@@ -154,5 +156,28 @@ func TestCreatePeriodRecordingRequest_Success(t *testing.T) {
 	}
 	if repo.input.releaseAt.Sub(end) != 59*time.Second {
 		t.Fatalf("releaseAt=%v end=%v", repo.input.releaseAt, end)
+	}
+}
+
+func TestTimelineRecoveryUsesGuardedPathAndReplayLimit(t *testing.T) {
+	spy := &periodRecordingRepoSpy{}
+	u := Usecase{
+		Dvrs:                    dvrRuntimeRepoStub{dvr: dvrentity.Dvr{ID: 1, Status: dvrentity.DvrStatusActive}},
+		Cameras:                 cameraRepoStub{camera: cameraentity.Camera{ID: 2, DvrID: 1, Status: cameraentity.CameraStatusActive, RecordingEnabled: true}},
+		PeriodRecordingRequests: spy, ReplayMaxRangeProvider: replayRangeProviderStub{max: time.Minute},
+	}
+	ctx := context.Background()
+	rctx := requestcontext.RequestContext{}
+	from := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	for _, to := range []time.Time{from, from.Add(-time.Second), from.Add(time.Nanosecond), from.Add(61 * time.Second), time.Now().Add(time.Hour)} {
+		if _, err := u.CreateTimelineRecovery(ctx, rctx, 1, 2, 9, from, to); !errors.Is(err, interfaces.ErrInvalidArgument) {
+			t.Errorf("invalid interval %v: %v", to, err)
+		}
+	}
+	if _, err := u.CreateTimelineRecovery(ctx, rctx, 3, 2, 9, from, from.Add(time.Minute)); !errors.Is(err, interfaces.ErrConflict) || spy.assisted {
+		t.Fatal("unexpected camera")
+	}
+	if _, err := u.CreateTimelineRecovery(ctx, rctx, 1, 2, 9, from, from.Add(time.Minute)); err != nil || !spy.assisted || spy.input.userID != 9 {
+		t.Fatalf("guarded request %v %+v", err, spy)
 	}
 }

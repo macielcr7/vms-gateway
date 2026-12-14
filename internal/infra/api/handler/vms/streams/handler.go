@@ -27,7 +27,8 @@ func New(ctx *shared.Context) Handler {
 }
 
 type startStreamsRequestDTO struct {
-	CameraIDs []int64 `json:"camera_ids" valid:"required"`
+	CameraIDs  []int64 `json:"camera_ids" valid:"required"`
+	StreamType string  `json:"stream_type,omitempty" valid:"optional,in(main|sub)"`
 }
 
 type heartbeatStreamSessionRequestDTO struct {
@@ -48,7 +49,7 @@ type switchStreamSessionRequestDTO struct {
 	SessionID  int64  `json:"session_id" valid:"required~must be greater than 0,positive"`
 	CameraID   int64  `json:"camera_id" valid:"required~must be greater than 0,positive"`
 	StreamType string `json:"stream_type" valid:"required,in(main|sub)"`
-	Reason     string `json:"reason,omitempty" valid:"optional,in(manual|recover|auto_stall|auto_low_fps|auto_queue_drops|auto_player_error|fallback_start_failed)"`
+	Reason     string `json:"reason,omitempty" valid:"optional,in(manual|recover|auto_grid|auto_stall|auto_low_fps|auto_queue_drops|auto_player_error|fallback_start_failed)"`
 }
 
 type stopStreamSessionRequestDTO struct {
@@ -216,7 +217,7 @@ func (h Handler) PostV1VmsDvrDvrIdStreamsStart(c *gin.Context, dvrId int64) {
 			cameraIDs = append(cameraIDs, uint64(id))
 		}
 
-		results, err := h.ctx.Deps.VmsUC.StartStreams(r.Context(), middleware.RequestContext(r), uint64(dvrId), cameraIDs)
+		results, err := h.ctx.Deps.VmsUC.StartStreamsWithPreference(r.Context(), middleware.RequestContext(r), uint64(dvrId), cameraIDs, cameraentity.StreamType(req.StreamType))
 		if err != nil {
 			return 0, nil, middleware.MapError(err)
 		}

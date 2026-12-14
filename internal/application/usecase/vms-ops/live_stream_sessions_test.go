@@ -176,6 +176,92 @@ func (s scopedLiveEngineSpy) RouteLiveBatch(dvrID uint64) interfaces.EnginePort 
 	return s.route(dvrID)
 }
 
+func TestStartStreamsWithPreference(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		continuous, shared bool
+		reject             string
+		first, effective   camera.StreamType
+		calls              int
+	}{
+		{"fresh sub", false, false, "", camera.StreamTypeSub, camera.StreamTypeSub, 1},
+		{"continuous", true, false, "", camera.StreamTypeMain, camera.StreamTypeMain, 1},
+		{"join", false, true, "", camera.StreamTypeMain, camera.StreamTypeMain, 1},
+		{"fallback", false, false, "stream_start_failed", camera.StreamTypeSub, camera.StreamTypeMain, 2},
+		{"capacity", false, false, "dvr_camera_producer_limit_reached", camera.StreamTypeSub, "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []camera.StreamType
+			var patch livestreamsessionrepo.StreamStatePatch
+			cam := camera.Camera{ID: 10, DvrID: 1, Status: camera.CameraStatusActive, StreamType: camera.StreamTypeMain, StreamingEnabled: true, ContinuousStreamEnabled: tc.continuous}
+			repo := liveStreamSessionRepoSpy{
+				countFn: func(context.Context, requestcontext.RequestContext, uint64) (uint32, error) {
+					if tc.shared {
+						return 1, nil
+					}
+					return 0, nil
+				},
+				createFn: func(context.Context, requestcontext.RequestContext, uint64, uint64, uint64, string, uint32) (livestreamsessionentity.LiveStreamSession, error) {
+					return livestreamsessionentity.LiveStreamSession{ID: 55, CameraID: 10, DvrID: 1, StreamID: "camera-1-10"}, nil
+				},
+				updateStateFn: func(_ context.Context, _ requestcontext.RequestContext, _ uint64, p livestreamsessionrepo.StreamStatePatch) (livestreamsessionentity.LiveStreamSession, error) {
+					patch = p
+					return livestreamsessionentity.LiveStreamSession{ID: 55, EffectiveStreamType: p.EffectiveStreamType}, nil
+				},
+			}
+			u := Usecase{
+				Dvrs: fakeDvrsRepo{dvr: dvr.Dvr{ID: 1}}, Cameras: fakeCamerasRepo{cams: []camera.Camera{cam}}, LiveStreamSessions: repo,
+				Engine: liveEngineSpy{startLiveFn: func(_ context.Context, _ requestcontext.RequestContext, in interfaces.StartLiveInput) (bool, string, string, error) {
+					calls = append(calls, in.StreamType)
+					if len(calls) == 1 && tc.reject != "" {
+						return false, tc.reject, "", nil
+					}
+					return true, "", "camera-1-10", nil
+				}},
+				GlobalTimeout: time.Second, PerCameraTimeout: time.Second,
+			}
+			out, err := u.StartStreamsWithPreference(context.Background(), requestcontext.RequestContext{}, 1, []uint64{10, 10}, camera.StreamTypeSub)
+			if err != nil || len(calls) != tc.calls || calls[0] != tc.first || out[10].EffectiveStreamType != tc.effective || patch.EffectiveStreamType != tc.effective {
+				t.Fatalf("calls=%v result=%+v patch=%+v err=%v", calls, out[10], patch, err)
+			}
+			if tc.calls == 2 && (calls[1] != cam.StreamType || patch.RequestedStreamType != tc.first || patch.Reason != "fallback_start_failed") {
+				t.Fatalf("unexpected fallback: %v %+v", calls, patch)
+			}
+		})
+	}
+	if _, err := (Usecase{}).StartStreamsWithPreference(context.Background(), requestcontext.RequestContext{}, 1, []uint64{10}, "other"); !errors.Is(err, interfaces.ErrInvalidArgument) {
+		t.Fatalf("invalid profile: %v", err)
+	}
+}
+
+func TestGridSwitchPreservesOtherConsumers(t *testing.T) {
+	for _, tc := range []struct {
+		continuous bool
+		message    string
+	}{
+		{true, "blocked_by_continuous_stream"}, {false, "blocked_by_shared_stream"},
+	} {
+		u := Usecase{
+			GlobalTimeout: time.Second, Dvrs: fakeDvrsRepo{dvr: dvr.Dvr{ID: 1}},
+			Cameras: fakeCamerasRepo{cams: []camera.Camera{{ID: 10, DvrID: 1, Status: camera.CameraStatusActive, StreamingEnabled: true, ContinuousStreamEnabled: tc.continuous}}},
+			LiveStreamSessions: liveStreamSessionRepoSpy{
+				getFn: func(context.Context, requestcontext.RequestContext, uint64) (livestreamsessionentity.LiveStreamSession, error) {
+					return livestreamsessionentity.LiveStreamSession{ID: 55, CameraID: 10, DvrID: 1, EffectiveStreamType: camera.StreamTypeMain}, nil
+				},
+				countFn: func(context.Context, requestcontext.RequestContext, uint64) (uint32, error) { return 2, nil },
+			},
+			Engine: liveEngineSpy{startLiveFn: func(context.Context, requestcontext.RequestContext, interfaces.StartLiveInput) (bool, string, string, error) {
+				t.Fatal("unexpected producer replacement")
+				return false, "", "", nil
+			}},
+		}
+		out, err := u.SwitchLiveStream(context.Background(), requestcontext.RequestContext{}, 55, 10, camera.StreamTypeSub, "auto_grid")
+		if err != nil || out.Switched || out.EffectiveStreamType != camera.StreamTypeMain || out.Message != tc.message {
+			t.Fatalf("unexpected result: %+v %v", out, err)
+		}
+	}
+}
+
 func TestStartStreams_CreatesSessionAndReturnsSessionID(t *testing.T) {
 	sessionRepo := liveStreamSessionRepoSpy{
 		createFn: func(_ context.Context, _ requestcontext.RequestContext, dvrID, cameraID, userID uint64, streamID string, ttlSeconds uint32) (livestreamsessionentity.LiveStreamSession, error) {

@@ -3,6 +3,7 @@ package vmsops
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/camera"
@@ -21,7 +22,8 @@ type RecoverReplaySessionResult struct {
 }
 
 func (u Usecase) RecoverReplaySession(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID uint64) (RecoverReplaySessionResult, error) {
-	if u.ReplaySessions == nil || u.Cameras == nil || u.Dvrs == nil || u.Engine == nil {
+	captures, ok := u.ReplaySessions.(replaysessionrepo.CaptureRepository)
+	if !ok || u.Cameras == nil || u.Dvrs == nil || u.Engine == nil {
 		return RecoverReplaySessionResult{}, interfaces.ErrUnavailable
 	}
 	if replaySessionID == 0 {
@@ -82,46 +84,80 @@ func (u Usecase) RecoverReplaySession(ctx context.Context, rctx requestcontext.R
 		return RecoverReplaySessionResult{SourceSession: sourceSnapshot, Message: "dvr_inactive"}, nil
 	}
 
-	if err := u.ReplaySessions.ResetReplaySessionForRecover(ctx, rctx, source.ID); err != nil {
+	// The dispatch deadline must fit within the Database's 30 second start lease.
+	startCtx, cancelStart := context.WithTimeout(ctx, 20*time.Second)
+	defer cancelStart()
+	attempt, reserved, err := captures.ReserveReplayRecovery(startCtx, rctx, source.ID, source.CaptureGeneration)
+	if err != nil {
 		return RecoverReplaySessionResult{}, err
 	}
-
-	accepted, message, _, err := u.Engine.DownloadReplay(ctx, rctx, interfaces.DownloadReplayInput{
-		Dvr:             toEngineDvrRuntime(dvr),
-		CameraID:        cam.ID,
-		Channel:         cam.Channel,
-		StreamType:      cam.StreamType,
-		Start:           source.StartTime.UTC(),
-		End:             source.EndTime.UTC(),
-		FilePath:        source.FilePath,
-		ReplaySessionID: source.ID,
-	})
-	if err != nil || !accepted {
-		failMsg := message
-		if err != nil {
-			failMsg = err.Error()
+	out := RecoverReplaySessionResult{SourceSession: sourceSnapshot, ReplaySession: attempt}
+	if !reserved {
+		switch attempt.Status {
+		case "completed":
+			out.Message = "already_completed"
+		case "downloading":
+			out.Message = "already_downloading"
+		default:
+			out.Message = "recovery_in_progress"
 		}
-		if failMsg == "" {
-			failMsg = "replay_recover_not_accepted"
-		}
-		_ = u.ReplaySessions.UpdateReplaySessionStatus(context.Background(), rctx, source.ID, "failed", failMsg, "")
-		return RecoverReplaySessionResult{
-			SourceSession: sourceSnapshot,
-			ReplaySession: source,
-			Message:       failMsg,
-		}, nil
+		return out, nil
 	}
 
-	_ = u.ReplaySessions.UpdateReplaySessionStatus(context.Background(), rctx, source.ID, "downloading", "", "")
-	source.Status = "downloading"
-	source.ConversionStatus = "pending"
-	source.Mp4FilePath = ""
-	return RecoverReplaySessionResult{
-		SourceSession: sourceSnapshot,
-		ReplaySession: source,
-		Recovered:     true,
-		Message:       "recovered",
-	}, nil
+	accepted, message, _, err := u.Engine.DownloadReplay(startCtx, rctx, interfaces.DownloadReplayInput{
+		Dvr:               toEngineDvrRuntime(dvr),
+		CameraID:          cam.ID,
+		Channel:           cam.Channel,
+		StreamType:        cam.StreamType,
+		Start:             source.StartTime.UTC(),
+		End:               source.EndTime.UTC(),
+		FilePath:          attempt.FilePath,
+		ReplaySessionID:   attempt.ID,
+		CaptureGeneration: attempt.CaptureGeneration,
+	})
+	if err != nil {
+		// Leave an ambiguous dispatch pending so the Engine's callback can settle it.
+		out.Message = err.Error()
+		return out, nil
+	}
+
+	next := "downloading"
+	if !accepted {
+		next = "failed"
+		if message == "" {
+			message = "replay_recover_not_accepted"
+		}
+	}
+	writeCtx, cancelWrite := u.statusWriteContext(startCtx)
+	defer cancelWrite()
+	var result replaysessionrepo.CaptureResult
+	err = retryStatusWrite(writeCtx, func() error {
+		var writeErr error
+		result, writeErr = captures.UpdateReplayCapture(writeCtx, rctx, attempt.ID, attempt.CaptureGeneration, next, message, "")
+		return writeErr
+	})
+	if err != nil {
+		return RecoverReplaySessionResult{}, err
+	}
+	if result.Accepted {
+		out.ReplaySession.Status = next
+	} else {
+		// A terminal callback can commit while the start result is still in flight.
+		out.ReplaySession, err = u.ReplaySessions.GetReplaySession(writeCtx, rctx, attempt.ID)
+		if err != nil {
+			return RecoverReplaySessionResult{}, err
+		}
+	}
+	out.Recovered = accepted && out.ReplaySession.CaptureGeneration == attempt.CaptureGeneration &&
+		out.ReplaySession.Status != "failed"
+	out.Message = message
+	if out.Recovered {
+		out.Message = "recovered"
+	} else if out.Message == "" {
+		out.Message = "recovery_in_progress"
+	}
+
+	return out, nil
 }
 
 func (u Usecase) findEquivalentCompletedReplaySession(

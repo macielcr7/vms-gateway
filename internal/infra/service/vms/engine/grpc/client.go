@@ -2,10 +2,12 @@ package grpcengine
 
 import (
 	"context"
+	"time"
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/camera"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
+	"github.com/macielcr7/vms-gateway/internal/infra/service/shared/grpcmeta"
 	commonpb "github.com/macielcr7/vms-proto-go/gen/common"
 	enginepb "github.com/macielcr7/vms-proto-go/gen/engine"
 	"google.golang.org/grpc/codes"
@@ -232,6 +234,7 @@ func (c *Client) EnsureDvrSession(ctx context.Context, rctx requestcontext.Reque
 }
 
 func (c *Client) StartLiveRaw(ctx context.Context, rctx requestcontext.RequestContext, in interfaces.StartLiveInput) (StartLiveResult, error) {
+	started := time.Now()
 	resp, err := c.svc.StartLive(ctx, &enginepb.StartLiveRequest{
 		Context:    toCommonRequestContext(rctx),
 		DvrIp:      in.Dvr.IPAddress,
@@ -241,6 +244,7 @@ func (c *Client) StartLiveRaw(ctx context.Context, rctx requestcontext.RequestCo
 		Dvr:        toEngineDvrRuntime(in.Dvr),
 	})
 	if err != nil {
+		grpcmeta.LogLiveDeadline(ctx, "start_live", started, err)
 		return StartLiveResult{}, mapGRPCError(err)
 	}
 	return StartLiveResult{
@@ -260,6 +264,7 @@ func (c *Client) StartLive(ctx context.Context, rctx requestcontext.RequestConte
 }
 
 func (c *Client) StartLiveForSessionRaw(ctx context.Context, rctx requestcontext.RequestContext, in interfaces.StartLiveInput, sessionID uint64) (StartLiveResult, error) {
+	started := time.Now()
 	resp, err := c.svc.StartLiveForSession(ctx, &enginepb.StartLiveForSessionRequest{
 		Start: &enginepb.StartLiveRequest{Context: toCommonRequestContext(rctx), DvrIp: in.Dvr.IPAddress, CameraId: in.CameraID,
 			Channel: in.Channel, StreamType: toCommonStreamType(in.StreamType), Dvr: toEngineDvrRuntime(in.Dvr)}, SessionId: sessionID,
@@ -268,6 +273,7 @@ func (c *Client) StartLiveForSessionRaw(ctx context.Context, rctx requestcontext
 		if status.Code(err) == codes.Unimplemented {
 			return StartLiveResult{}, interfaces.ErrUnavailable
 		}
+		grpcmeta.LogLiveDeadline(ctx, "start_live", started, err)
 		return StartLiveResult{}, mapGRPCError(err)
 	}
 	return StartLiveResult{Accepted: resp.GetAccepted(), Message: resp.GetMessage(), StreamID: resp.GetStreamId(), OwnershipConflict: mapOwnershipConflict(resp.GetOwnershipConflict())}, nil
@@ -310,17 +316,29 @@ func (c *Client) StopLiveIfIdle(ctx context.Context, rctx requestcontext.Request
 }
 
 func (c *Client) StartRecordRaw(ctx context.Context, rctx requestcontext.RequestContext, in interfaces.StartRecordInput) (StartRecordResult, error) {
-	resp, err := c.svc.StartRecord(ctx, &enginepb.StartRecordRequest{
-		Context:         toCommonRequestContext(rctx),
-		DvrIp:           in.Dvr.IPAddress,
-		CameraId:        in.CameraID,
-		Channel:         in.Channel,
-		StreamType:      toCommonStreamType(in.StreamType),
-		DurationSeconds: in.DurationSeconds,
-		FilePath:        in.FilePath,
-		Dvr:             toEngineDvrRuntime(in.Dvr),
-		RecordingId:     in.RecordingID,
-	})
+	req := &enginepb.StartRecordRequest{
+		Context:                toCommonRequestContext(rctx),
+		DvrIp:                  in.Dvr.IPAddress,
+		CameraId:               in.CameraID,
+		Channel:                in.Channel,
+		StreamType:             toCommonStreamType(in.StreamType),
+		DurationSeconds:        in.DurationSeconds,
+		FilePath:               in.FilePath,
+		Dvr:                    toEngineDvrRuntime(in.Dvr),
+		RecordingId:            in.RecordingID,
+		ContinuationGeneration: in.ContinuationGeneration,
+	}
+	if !in.ScheduledEnd.IsZero() {
+		req.ScheduledEnd = timestamppb.New(in.ScheduledEnd)
+	}
+	var resp *enginepb.StartRecordResponse
+	var err error
+	if in.ContinuationGeneration == 0 {
+		resp, err = c.svc.StartRecord(ctx, req)
+	} else {
+		continuation, startErr := c.svc.StartRecordContinuation(ctx, &enginepb.StartRecordContinuationRequest{Start: req})
+		resp, err = continuation.GetResult(), startErr
+	}
 	if err != nil {
 		return StartRecordResult{}, mapGRPCError(err)
 	}
@@ -341,18 +359,27 @@ func (c *Client) StartRecord(ctx context.Context, rctx requestcontext.RequestCon
 }
 
 func (c *Client) DownloadReplayRaw(ctx context.Context, rctx requestcontext.RequestContext, in interfaces.DownloadReplayInput) (DownloadReplayResult, error) {
-	resp, err := c.svc.DownloadReplay(ctx, &enginepb.DownloadReplayRequest{
-		Context:         toCommonRequestContext(rctx),
-		DvrIp:           in.Dvr.IPAddress,
-		CameraId:        in.CameraID,
-		Channel:         in.Channel,
-		StreamType:      toCommonStreamType(in.StreamType),
-		StartTime:       timestamppb.New(in.Start),
-		EndTime:         timestamppb.New(in.End),
-		FilePath:        in.FilePath,
-		Dvr:             toEngineDvrRuntime(in.Dvr),
-		ReplaySessionId: in.ReplaySessionID,
-	})
+	req := &enginepb.DownloadReplayRequest{
+		Context:           toCommonRequestContext(rctx),
+		DvrIp:             in.Dvr.IPAddress,
+		CameraId:          in.CameraID,
+		Channel:           in.Channel,
+		StreamType:        toCommonStreamType(in.StreamType),
+		StartTime:         timestamppb.New(in.Start),
+		EndTime:           timestamppb.New(in.End),
+		FilePath:          in.FilePath,
+		Dvr:               toEngineDvrRuntime(in.Dvr),
+		ReplaySessionId:   in.ReplaySessionID,
+		CaptureGeneration: in.CaptureGeneration,
+	}
+	var resp *enginepb.DownloadReplayResponse
+	var err error
+	if in.CaptureGeneration == 0 {
+		resp, err = c.svc.DownloadReplay(ctx, req)
+	} else {
+		attempt, attemptErr := c.svc.DownloadReplayAttempt(ctx, &enginepb.DownloadReplayAttemptRequest{Download: req})
+		resp, err = attempt.GetResult(), attemptErr
+	}
 	if err != nil {
 		return DownloadReplayResult{}, mapGRPCError(err)
 	}

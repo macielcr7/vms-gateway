@@ -3,12 +3,13 @@ package session
 import "time"
 
 type Session struct {
-	SessionID     uint64
-	UserID        uint64
-	RoleID        uint64
-	CondominiumID uint64
-	IsActive      bool
-	ExpiresAt     time.Time
+	SessionID           uint64
+	UserID              uint64
+	RoleID              uint64
+	CondominiumID       uint64
+	IsActive            bool
+	ForcePasswordChange bool
+	ExpiresAt           time.Time
 }
 
 const serviceAccountSessionMask uint64 = 1 << 63

@@ -66,6 +66,7 @@ type testAccounts struct {
 	current      accountentity.ServiceAccount
 	mutations    int
 	issuedSecret string
+	idempotency  *accountIdempotency
 }
 
 func (a *testAccounts) GetServiceAccount(context.Context, requestcontext.RequestContext, uint64) (accountentity.ServiceAccount, error) {
@@ -75,7 +76,10 @@ func (a *testAccounts) GetServiceAccount(context.Context, requestcontext.Request
 	return a.current, nil
 }
 
-func (a *testAccounts) CreateServiceAccount(_ context.Context, _ requestcontext.RequestContext, in accountentity.ServiceAccount, secret string) (accountentity.ServiceAccount, error) {
+func (a *testAccounts) CreateServiceAccount(ctx context.Context, _ requestcontext.RequestContext, in accountentity.ServiceAccount, secret string) (accountentity.ServiceAccount, error) {
+	if err := a.idempotency.commitSecretReceipt(ctx, http.StatusCreated); err != nil {
+		return accountentity.ServiceAccount{}, err
+	}
 	a.mutations++
 	in.ID = 27
 	a.current = in
@@ -83,7 +87,10 @@ func (a *testAccounts) CreateServiceAccount(_ context.Context, _ requestcontext.
 	return a.current, nil
 }
 
-func (a *testAccounts) RotateServiceAccountSecret(_ context.Context, _ requestcontext.RequestContext, _ uint64, secret string) (accountentity.ServiceAccount, error) {
+func (a *testAccounts) RotateServiceAccountSecret(ctx context.Context, _ requestcontext.RequestContext, _ uint64, secret string) (accountentity.ServiceAccount, error) {
+	if err := a.idempotency.commitSecretReceipt(ctx, http.StatusOK); err != nil {
+		return accountentity.ServiceAccount{}, err
+	}
 	a.mutations++
 	a.issuedSecret = secret
 	return a.current, nil
@@ -97,7 +104,9 @@ func (a *testAccounts) DeleteServiceAccount(context.Context, requestcontext.Requ
 
 type accountIdempotency struct {
 	idempotencyrepo.Repository
-	envelope map[string]any
+	envelope      map[string]any
+	started       idempotencyrepo.Execution
+	completeCalls int
 }
 
 func (a *accountIdempotency) AcquireIdempotencyKey(context.Context, requestcontext.RequestContext, string, string, string, uint32) (idempotencyrepo.AcquireStatus, map[string]any, error) {
@@ -107,12 +116,30 @@ func (a *accountIdempotency) AcquireIdempotencyKey(context.Context, requestconte
 	return idempotencyrepo.AcquireStatusAlreadyCompleted, a.envelope, nil
 }
 
-func (a *accountIdempotency) CompleteIdempotencyKey(_ context.Context, _ requestcontext.RequestContext, _, _ string, envelope map[string]any) error {
+func (a *accountIdempotency) BeginIdempotencyExecution(_ context.Context, rctx requestcontext.RequestContext, scope, key string) error {
+	a.started = idempotencyrepo.Execution{Scope: scope, Key: key, OwnerToken: rctx.RequestID}
+	return nil
+}
+
+func (a *accountIdempotency) CompleteIdempotencyKey(_ context.Context, _ requestcontext.RequestContext, _, _ string, envelope map[string]any, _ bool) error {
+	a.completeCalls++
 	a.envelope = envelope
 	return nil
 }
 
+func (a *accountIdempotency) commitSecretReceipt(ctx context.Context, status int) error {
+	execution, ok := idempotencyrepo.ExecutionFromContext(ctx)
+	if !ok || execution != a.started || execution.OwnerToken == "" {
+		return interfaces.ErrConflict
+	}
+	a.envelope = map[string]any{
+		"__http_status": float64(status), "__http_body_empty": true, idempotencyrepo.ServiceAccountSecretIssued: true,
+	}
+	return nil
+}
+
 func newAccountTestRouter(accounts *testAccounts, role *delegatedRole, idempotency *accountIdempotency) *gin.Engine {
+	accounts.idempotency = idempotency
 	auth := accountAuth{}
 	ctx := shared.NewContext(config.Config{IdempotencyTTLSeconds: 60}, shared.Dependencies{
 		TokenVerifier: auth,
@@ -170,8 +197,8 @@ func TestAccountSecretIsIssuedOnceAndNeverStoredInReplayEnvelope(t *testing.T) {
 				t.Fatalf("initial status=%d mutations=%d decode error=%v", first.Code, accounts.mutations, err)
 			}
 			stored, err := json.Marshal(idempotency.envelope)
-			if err != nil || len(idempotency.envelope) != 2 || strings.Contains(string(stored), created.ClientSecret) || strings.Contains(string(stored), "client_secret") {
-				t.Fatalf("expected a status-only envelope, marshal error=%v", err)
+			if err != nil || len(idempotency.envelope) != 3 || idempotency.completeCalls != 0 || idempotency.envelope[idempotencyrepo.ServiceAccountSecretIssued] != true || strings.Contains(string(stored), created.ClientSecret) || strings.Contains(string(stored), "client_secret") {
+				t.Fatalf("expected a transactional status-only receipt, separate completions=%d, marshal error=%v", idempotency.completeCalls, err)
 			}
 
 			replay := performAccountRequest(router, http.MethodPost, tc.path, tc.body)

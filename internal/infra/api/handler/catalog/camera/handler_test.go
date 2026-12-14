@@ -40,7 +40,7 @@ func (tokenVerifierStub) VerifyAccessToken(string, time.Time) (sessionentity.Ses
 
 type sessionRepoStub struct{}
 
-func (sessionRepoStub) CreateSession(context.Context, requestcontext.RequestContext, uint64, string, time.Time, string, string) (uint64, error) {
+func (sessionRepoStub) CreateSession(context.Context, requestcontext.RequestContext, uint64, uint64, string, time.Time, string, string) (uint64, error) {
 	return 0, nil
 }
 func (sessionRepoStub) GetSession(context.Context, requestcontext.RequestContext, uint64) (sessionentity.Session, error) {

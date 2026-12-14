@@ -19,7 +19,6 @@ func TestPlaybackStorageDriverFallsBackAndCanOverride(t *testing.T) {
 }
 
 func TestLoadPlaybackS3Config(t *testing.T) {
-	setRequiredSecrets(t)
 	t.Setenv("MEDIA_STORAGE_DRIVER", "local")
 	t.Setenv("MEDIA_PLAYBACK_STORAGE_DRIVER", "s3")
 	t.Setenv("MEDIA_BUCKET", "media")

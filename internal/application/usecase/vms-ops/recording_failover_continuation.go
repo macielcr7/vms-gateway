@@ -11,6 +11,7 @@ import (
 	dvrentity "github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/dvr"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	recordingentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording"
+	recordingrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/recording"
 )
 
 type interruptedRecordingContinuationInput struct {
@@ -32,24 +33,29 @@ func isRecordingInterruptedForFailover(statusMessage string) bool {
 		return false
 	}
 	return strings.HasPrefix(statusMessage, "recording_aborted_after_dvr_lease_loss") ||
-		statusMessage == "recording_aborted_during_engine_shutdown"
+		statusMessage == "recording_aborted_during_engine_shutdown" ||
+		statusMessage == "capture_interrupted_by_engine_restart" ||
+		statusMessage == "recording_continuation_start_unconfirmed"
 }
 
-func (u Usecase) tryAutoContinueInterruptedRecording(ctx context.Context, rctx requestcontext.RequestContext, original recordingentity.Recording, statusMessage string) {
+func (u Usecase) tryAutoContinueInterruptedRecording(ctx context.Context, rctx requestcontext.RequestContext, original recordingentity.Recording, statusMessage string) error {
 	if !u.RecordingFailoverAutoContinueEnabled || !isRecordingInterruptedForFailover(statusMessage) {
-		return
+		return nil
 	}
-	original.Status = terminalStatusFailed
-	original.StatusMessage = strings.TrimSpace(statusMessage)
-	_, _, _ = u.continueInterruptedRecording(ctx, rctx, interruptedRecordingContinuationInput{
+	_, _, message := u.continueInterruptedRecording(ctx, rctx, interruptedRecordingContinuationInput{
 		Original:      original,
 		StatusMessage: statusMessage,
 		MinSeconds:    u.RecordingFailoverAutoContinueMinSeconds,
 	})
+	if message == "continuation_in_progress" || message == "reserve_replacement_failed" {
+		return interfaces.ErrUnavailable
+	}
+	return nil
 }
 
 func (u Usecase) continueInterruptedRecording(ctx context.Context, rctx requestcontext.RequestContext, input interruptedRecordingContinuationInput) (recordingentity.Recording, bool, string) {
-	if u.Recordings == nil || u.Dvrs == nil || u.Cameras == nil || u.Engine == nil {
+	continuations, ok := u.Recordings.(recordingrepo.ContinuationRepository)
+	if !ok || u.Dvrs == nil || u.Cameras == nil || u.Engine == nil {
 		return recordingentity.Recording{}, false, "unavailable"
 	}
 
@@ -73,10 +79,12 @@ func (u Usecase) continueInterruptedRecording(ctx context.Context, rctx requestc
 	}
 	if original.ReplacementRecordingID != 0 {
 		replacement, err := u.Recordings.GetRecording(ctx, rctx, original.ReplacementRecordingID)
-		if err == nil {
+		if err == nil && (replacement.Status != "pending" || replacement.ContinuationGeneration == 0) {
 			return replacement, false, "already_recovered"
 		}
-		return recordingentity.Recording{ID: original.ReplacementRecordingID}, false, "already_recovered"
+		if err != nil {
+			return recordingentity.Recording{ID: original.ReplacementRecordingID}, false, "reserve_replacement_failed"
+		}
 	}
 	if original.EndTime.IsZero() {
 		return recordingentity.Recording{}, false, "window_unknown"
@@ -124,70 +132,55 @@ func (u Usecase) continueInterruptedRecording(ctx context.Context, rctx requestc
 		return recordingentity.Recording{}, false, "dvr_inactive"
 	}
 
-	cameraCtx := withTimeout(ctx, u.PerCameraTimeout)
+	// The dispatch deadline must fit within the Database's 30 second start lease.
+	cameraCtx, cancelStart := context.WithTimeout(ctx, 20*time.Second)
+	defer cancelStart()
+	cameraCtx = withTimeout(cameraCtx, u.PerCameraTimeout)
 	defer func() { cancelTimeout(cameraCtx) }()
 
-	replacement, err := u.Recordings.CreateRecording(
-		cameraCtx,
-		rctx,
-		original.DvrID,
-		original.CameraID,
-		original.UserID,
-		normalizedRecordingType(original.RecordingType),
-		now,
-		original.EndTime.UTC(),
-		remainingSeconds,
-		"",
-	)
+	reservation, err := continuations.ReserveRecordingContinuation(cameraCtx, rctx, original.ID, input.MinSeconds)
 	if err != nil {
-		return recordingentity.Recording{}, false, "create_replacement_failed"
+		return recordingentity.Recording{}, false, "reserve_replacement_failed"
 	}
-
-	rootRecordingID := original.RootRecordingID
-	if rootRecordingID == 0 {
-		rootRecordingID = original.ID
-	}
-	if rootRecordingID == 0 {
-		return recordingentity.Recording{}, false, "recording_chain_root_unknown"
-	}
-	if replacement.RootRecordingID != rootRecordingID {
-		if err := u.Recordings.SetRootRecording(context.Background(), rctx, replacement.ID, rootRecordingID); err != nil {
-			failMsg := "set_chain_root_failed"
-			_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, terminalStatusFailed, failMsg, "")
-			replacement.Status = terminalStatusFailed
-			replacement.StatusMessage = failMsg
-			return replacement, false, failMsg
-		}
-		replacement.RootRecordingID = rootRecordingID
+	replacement := reservation.Recording
+	if !reservation.Claimed {
+		return replacement, false, reservation.Message
 	}
 
 	accepted, message, _, err := u.Engine.StartRecord(cameraCtx, rctx, interfaces.StartRecordInput{
-		Dvr:             toEngineDvrRuntime(dvr),
-		CameraID:        cam.ID,
-		Channel:         cam.Channel,
-		StreamType:      cam.StreamType,
-		DurationSeconds: remainingSeconds,
-		FilePath:        replacement.FilePath,
-		RecordingID:     replacement.ID,
+		Dvr:                    toEngineDvrRuntime(dvr),
+		CameraID:               cam.ID,
+		Channel:                cam.Channel,
+		StreamType:             cam.StreamType,
+		DurationSeconds:        reservation.RemainingSeconds,
+		FilePath:               replacement.FilePath,
+		RecordingID:            replacement.ID,
+		ScheduledEnd:           replacement.EndTime,
+		ContinuationGeneration: replacement.ContinuationGeneration,
 	})
-	if err != nil || !accepted {
-		failMsg := message
-		if err != nil {
-			failMsg = err.Error()
-		}
-		if failMsg == "" {
-			failMsg = "recording_auto_continue_not_accepted"
-		}
-		_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, terminalStatusFailed, failMsg, "")
-		replacement.Status = terminalStatusFailed
-		replacement.StatusMessage = failMsg
-		return replacement, false, failMsg
+	if err != nil {
+		// The Engine may already have the capture. A retry uses the same recording ID.
+		return replacement, false, "continuation_in_progress"
 	}
 
-	_ = u.Recordings.SetReplacementRecording(context.Background(), rctx, original.ID, replacement.ID)
-	_ = u.Recordings.UpdateRecordingStatus(context.Background(), rctx, replacement.ID, "processing", "", "")
+	if !accepted {
+		switch message {
+		case "recording_transition_in_progress", "media_finalization_in_progress", "media_status_unavailable",
+			"recording_capacity_reached", "dvr_session_unavailable", "recording_continuation_start_unconfirmed":
+			return replacement, false, "continuation_in_progress"
+		}
+		if message == "" {
+			message = "recording_auto_continue_not_accepted"
+		}
+		return replacement, false, message
+	}
+	// The Engine commits the start before opening media and owns all later status writes.
+	writeCtx, cancelWrite := u.statusWriteContext(cameraCtx)
+	defer cancelWrite()
+	if current, err := u.Recordings.GetRecording(writeCtx, rctx, replacement.ID); err == nil {
+		return current, current.Status != terminalStatusFailed, "recovered"
+	}
 	replacement.Status = "processing"
-	replacement.StatusMessage = ""
 	return replacement, true, "recovered"
 }
 
@@ -203,21 +196,4 @@ func remainingRecordingSeconds(end, now time.Time) uint32 {
 		return 0
 	}
 	return seconds
-}
-
-func normalizedRecordingType(value recordingentity.RecordingType) recordingentity.RecordingType {
-	switch value {
-	case recordingentity.RecordingTypeManual, recordingentity.RecordingTypeMotion, recordingentity.RecordingTypeScheduled:
-		return value
-	default:
-		return recordingentity.RecordingTypeManual
-	}
-}
-
-func recordingAlreadyHandled(recording recordingentity.Recording, status, statusMessage string) bool {
-	return recording.Status == status && strings.TrimSpace(recording.StatusMessage) == strings.TrimSpace(statusMessage)
-}
-
-func recordingAlreadyContinued(recording recordingentity.Recording) bool {
-	return recording.ReplacementRecordingID != 0
 }

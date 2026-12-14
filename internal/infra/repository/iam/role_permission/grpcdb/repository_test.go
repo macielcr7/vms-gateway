@@ -2,16 +2,100 @@ package grpcdb
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"slices"
 	"testing"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	grpcdbshared "github.com/macielcr7/vms-gateway/internal/infra/repository/shared/grpcdb"
 	iampb "github.com/macielcr7/vms-proto-go/gen/database/iam"
-	"google.golang.org/grpc"
 )
 
-func TestRepository_ListPermissionsForRole_PaginatesAndSkipsInactivePermissions(t *testing.T) {
+func TestRepository_ListPermissionsForRole_CollectsKeyPages(t *testing.T) {
+	t.Parallel()
+
+	var cursors []uint64
+	repo := New(&grpcdbshared.Client{IAM: fakeIAMClient{
+		listActiveRolePermissionKeysFn: func(_ context.Context, in *iampb.ListActiveRolePermissionKeysRequest, _ ...grpc.CallOption) (*iampb.ListActiveRolePermissionKeysResponse, error) {
+			if in.GetRoleId() != 7 || in.GetContext().GetRequestId() != "rbac-refresh" {
+				t.Fatalf("unexpected request %v", in)
+			}
+			cursor := in.GetAfterPermissionId()
+			cursors = append(cursors, cursor)
+			switch cursor {
+			case 0:
+				return &iampb.ListActiveRolePermissionKeysResponse{
+					PermissionKeys: []string{"access_control.read", "access_control.delete"}, NextAfterPermissionId: 43,
+				}, nil
+			case 43:
+				return &iampb.ListActiveRolePermissionKeysResponse{
+					PermissionKeys: []string{"access_control.write", "access_control.read"},
+				}, nil
+			default:
+				t.Fatalf("unexpected cursor %d", cursor)
+				return nil, nil
+			}
+		},
+	}})
+
+	got, err := repo.ListPermissionsForRole(t.Context(), requestcontext.RequestContext{RequestID: "rbac-refresh"}, 7)
+	want := map[string]struct{}{"access_control.read": {}, "access_control.write": {}, "access_control.delete": {}}
+	if err != nil || !maps.Equal(got, want) || !slices.Equal(cursors, []uint64{0, 43}) {
+		t.Fatalf("permissions=%v, cursors=%v, err=%v", got, cursors, err)
+	}
+}
+
+func TestRepository_ListPermissionsForRole_ReturnsErrorsWithoutFallback(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		code codes.Code
+		want error
+	}{
+		{codes.InvalidArgument, interfaces.ErrInvalidArgument},
+		{codes.PermissionDenied, interfaces.ErrForbidden},
+		{codes.ResourceExhausted, interfaces.ErrUnavailable},
+		{codes.Unavailable, interfaces.ErrUnavailable},
+	} {
+		t.Run(tt.code.String(), func(t *testing.T) {
+			repo := New(&grpcdbshared.Client{IAM: fakeIAMClient{
+				listActiveRolePermissionKeysFn: func(_ context.Context, in *iampb.ListActiveRolePermissionKeysRequest, _ ...grpc.CallOption) (*iampb.ListActiveRolePermissionKeysResponse, error) {
+					if in.GetAfterPermissionId() == 0 {
+						return &iampb.ListActiveRolePermissionKeysResponse{PermissionKeys: []string{"partial"}, NextAfterPermissionId: 42}, nil
+					}
+					return nil, status.Error(tt.code, "test error")
+				},
+				listRolePermissionsFn: func(context.Context, *iampb.ListRolePermissionsRequest, ...grpc.CallOption) (*iampb.ListRolePermissionsResponse, error) {
+					t.Fatal("unexpected fallback")
+					return nil, nil
+				},
+			}})
+			got, err := repo.ListPermissionsForRole(t.Context(), requestcontext.RequestContext{}, 7)
+			if got != nil || !errors.Is(err, tt.want) {
+				t.Fatalf("permissions=%v, err=%v, want %v", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestRepository_ListPermissionsForRole_RejectsZeroRole(t *testing.T) {
+	t.Parallel()
+
+	// Zero means an unfiltered list in the old RPC. It must reach neither path.
+	repo := New(&grpcdbshared.Client{})
+	got, err := repo.ListPermissionsForRole(t.Context(), requestcontext.RequestContext{}, 0)
+	if got != nil || !errors.Is(err, interfaces.ErrInvalidArgument) {
+		t.Fatalf("permissions=%v, err=%v", got, err)
+	}
+}
+
+func TestRepository_ListPermissionsForRole_LegacyPaginatesAndSkipsInactivePermissions(t *testing.T) {
 	t.Parallel()
 
 	var rolePermissionPages []uint32
@@ -20,6 +104,13 @@ func TestRepository_ListPermissionsForRole_PaginatesAndSkipsInactivePermissions(
 
 	repo := New(&grpcdbshared.Client{
 		IAM: fakeIAMClient{
+			listActiveRolePermissionKeysFn: func(_ context.Context, in *iampb.ListActiveRolePermissionKeysRequest, _ ...grpc.CallOption) (*iampb.ListActiveRolePermissionKeysResponse, error) {
+				// During a rolling upgrade the next page can reach an older server.
+				if in.GetAfterPermissionId() == 0 {
+					return &iampb.ListActiveRolePermissionKeysResponse{PermissionKeys: []string{"partial"}, NextAfterPermissionId: 42}, nil
+				}
+				return nil, status.Error(codes.Unimplemented, "unknown RPC")
+			},
 			listRolePermissionsFn: func(_ context.Context, in *iampb.ListRolePermissionsRequest, _ ...grpc.CallOption) (*iampb.ListRolePermissionsResponse, error) {
 				rolePermissionPages = append(rolePermissionPages, in.GetPagination().GetPage())
 				if in.GetRoleId() != 7 {
@@ -108,7 +199,7 @@ func TestRepository_ListPermissionsForRole_PaginatesAndSkipsInactivePermissions(
 	}
 }
 
-func TestRepository_ListPermissionsForRole_ShortCircuitsWhenRoleHasNoPermissions(t *testing.T) {
+func TestRepository_ListPermissionsForRole_LegacyShortCircuitsWhenRoleHasNoPermissions(t *testing.T) {
 	t.Parallel()
 
 	permissionCalls := 0
@@ -146,8 +237,16 @@ func TestRepository_ListPermissionsForRole_ShortCircuitsWhenRoleHasNoPermissions
 
 type fakeIAMClient struct {
 	iampb.VmsDatabaseIamServiceClient
-	listPermissionsFn     func(context.Context, *iampb.ListPermissionsRequest, ...grpc.CallOption) (*iampb.ListPermissionsResponse, error)
-	listRolePermissionsFn func(context.Context, *iampb.ListRolePermissionsRequest, ...grpc.CallOption) (*iampb.ListRolePermissionsResponse, error)
+	listActiveRolePermissionKeysFn func(context.Context, *iampb.ListActiveRolePermissionKeysRequest, ...grpc.CallOption) (*iampb.ListActiveRolePermissionKeysResponse, error)
+	listPermissionsFn              func(context.Context, *iampb.ListPermissionsRequest, ...grpc.CallOption) (*iampb.ListPermissionsResponse, error)
+	listRolePermissionsFn          func(context.Context, *iampb.ListRolePermissionsRequest, ...grpc.CallOption) (*iampb.ListRolePermissionsResponse, error)
+}
+
+func (f fakeIAMClient) ListActiveRolePermissionKeys(ctx context.Context, in *iampb.ListActiveRolePermissionKeysRequest, opts ...grpc.CallOption) (*iampb.ListActiveRolePermissionKeysResponse, error) {
+	if f.listActiveRolePermissionKeysFn == nil {
+		return nil, status.Error(codes.Unimplemented, "unknown RPC")
+	}
+	return f.listActiveRolePermissionKeysFn(ctx, in, opts...)
 }
 
 func (f fakeIAMClient) ListPermissions(ctx context.Context, in *iampb.ListPermissionsRequest, opts ...grpc.CallOption) (*iampb.ListPermissionsResponse, error) {

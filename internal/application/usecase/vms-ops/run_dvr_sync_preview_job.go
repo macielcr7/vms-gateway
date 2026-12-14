@@ -151,6 +151,7 @@ func (u Usecase) RunDvrSyncPreviewBatchJob(
 		succeeded,
 		failed,
 		fmt.Sprintf("%d DVR(s) com prévia pronta e %d falha(s).", succeeded, failed),
+		true,
 	)
 	if err != nil {
 		return DvrSyncPreviewBatchJobResult{}, err

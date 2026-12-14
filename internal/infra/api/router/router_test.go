@@ -182,6 +182,39 @@ func TestRegisterOperationalRoutes_InternalMetricsUsesSharedSecret(t *testing.T)
 	}
 }
 
+func TestRegisterOperationalRoutes_EngineStorageIsInternalOnly(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := config.Config{EngineCallbackSecret: "storage-secret"}
+	mw := middleware.New(cfg, nil, nil, nil, nil, nil, nil, nil)
+	r := gin.New()
+	registerOperationalRoutes(r, mw, cfg, apishared.Dependencies{})
+	body := `{"dvr_id":3,"observed_at_ms":` + strconv.FormatInt(time.Now().UTC().UnixMilli(), 10) + `,"state":"healthy","disk_count":1,"failed_disks":0,"channels":[]}`
+
+	for _, tc := range []struct {
+		name   string
+		path   string
+		secret string
+		status int
+	}{
+		{name: "missing secret", path: "/internal/v1/engine/storage", status: http.StatusUnauthorized},
+		{name: "valid secret reaches storage use case", path: "/internal/v1/engine/storage", secret: "storage-secret", status: http.StatusServiceUnavailable},
+		{name: "no public alias", path: "/v1/system/storage", secret: "storage-secret", status: http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.secret != "" {
+				req.Header.Set("X-Engine-Callback-Secret", tc.secret)
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != tc.status {
+				t.Fatalf("status=%d want=%d body=%s", w.Code, tc.status, w.Body.String())
+			}
+		})
+	}
+}
+
 func TestRegisterOperationalRoutes_HealthAndReadyBypassPublicRateLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

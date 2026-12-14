@@ -13,6 +13,12 @@ const (
 )
 
 type Snapshot struct {
+	// A newer alert can hide an unresolved video incident in the inventory.
+	VideoDegradationOpen    *bool
+	ConnectivityAlertOpen   *bool
+	Quality                 *VideoQuality
+	Storage                 *DeviceStorage
+	LastSignalAt            *time.Time
 	ID                      uint64
 	ResourceType            string
 	ResourceID              uint64
@@ -66,6 +72,9 @@ func (s Snapshot) IsValid() bool {
 		return false
 	}
 	if s.DvrID != nil && *s.DvrID == 0 {
+		return false
+	}
+	if s.Storage != nil && (s.ResourceType != "dvr" || !s.Storage.IsValid()) {
 		return false
 	}
 	return true

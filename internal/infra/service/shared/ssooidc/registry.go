@@ -10,8 +10,9 @@ import (
 )
 
 type Registry struct {
-	mu    sync.Mutex
-	items map[string]cachedProvider
+	mu           sync.Mutex
+	items        map[string]cachedProvider
+	trustedHosts []string
 }
 
 type cachedProvider struct {
@@ -19,18 +20,18 @@ type cachedProvider struct {
 	provider    interfaces.SSOProvider
 }
 
-func NewRegistry() *Registry {
-	return &Registry{items: make(map[string]cachedProvider)}
+func NewRegistry(trustedHosts ...string) *Registry {
+	return &Registry{items: make(map[string]cachedProvider), trustedHosts: append([]string(nil), trustedHosts...)}
 }
 
 func (r *Registry) Build(config interfaces.SSOProviderConfig) interfaces.SSOProvider {
 	if r == nil {
-		return New(toConfig(config))
+		return New(toConfig(config, nil))
 	}
 
 	key := strings.TrimSpace(config.ID)
 	if key == "" {
-		return New(toConfig(config))
+		return New(toConfig(config, r.trustedHosts))
 	}
 
 	fingerprint := providerFingerprint(config)
@@ -42,7 +43,7 @@ func (r *Registry) Build(config interfaces.SSOProviderConfig) interfaces.SSOProv
 		return cached.provider
 	}
 
-	provider := New(toConfig(config))
+	provider := New(toConfig(config, r.trustedHosts))
 	r.items[key] = cachedProvider{
 		fingerprint: fingerprint,
 		provider:    provider,
@@ -50,7 +51,7 @@ func (r *Registry) Build(config interfaces.SSOProviderConfig) interfaces.SSOProv
 	return provider
 }
 
-func toConfig(config interfaces.SSOProviderConfig) Config {
+func toConfig(config interfaces.SSOProviderConfig, trustedHosts []string) Config {
 	return Config{
 		Enabled:      true,
 		ProviderID:   config.ID,
@@ -60,6 +61,7 @@ func toConfig(config interfaces.SSOProviderConfig) Config {
 		ClientSecret: config.ClientSecret,
 		RedirectURL:  config.RedirectURL,
 		Scopes:       config.Scopes,
+		TrustedHosts: trustedHosts,
 	}
 }
 

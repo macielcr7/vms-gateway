@@ -2,6 +2,7 @@ package dashboardsummary
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	systemuc "github.com/macielcr7/vms-gateway/internal/application/usecase/system"
+	devicehealthsnapshot "github.com/macielcr7/vms-gateway/internal/domain/entity/system/device_health_snapshot"
 	"github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
 	"github.com/macielcr7/vms-gateway/internal/infra/api/handler/shared"
 	"github.com/macielcr7/vms-gateway/internal/infra/api/middleware"
@@ -89,6 +91,9 @@ func (h Handler) GetV1SystemFleetInventory(c *gin.Context, params openapi.GetV1S
 			}
 			if item.LatestSnapshot != nil {
 				payload.LatestSnapshot = &openapi.SystemDeviceHealthSnapshot{
+					VideoDegradationOpen:    item.LatestSnapshot.VideoDegradationOpen,
+					ConnectivityAlertOpen:   item.LatestSnapshot.ConnectivityAlertOpen,
+					LastSignalAt:            item.LatestSnapshot.LastSignalAt,
 					Id:                      int64(item.LatestSnapshot.ID),
 					ResourceType:            openapi.SystemDeviceHealthSnapshotResourceType(item.LatestSnapshot.ResourceType),
 					ResourceId:              int64(item.LatestSnapshot.ResourceID),
@@ -103,6 +108,15 @@ func (h Handler) GetV1SystemFleetInventory(c *gin.Context, params openapi.GetV1S
 					RecordingEnabled:        item.LatestSnapshot.RecordingEnabled,
 					StreamingEnabled:        item.LatestSnapshot.StreamingEnabled,
 					ContinuousStreamEnabled: item.LatestSnapshot.ContinuousStreamEnabled,
+				}
+				if q := item.LatestSnapshot.Quality; q != nil {
+					payload.LatestSnapshot.Quality = &openapi.VideoQuality{
+						State: openapi.VideoQualityState(q.State), Profile: openapi.VideoQualityProfile(q.Profile), Mode: openapi.VideoQualityMode(q.Mode),
+						Fps: q.FPS, BitrateKbps: int64(q.BitrateKbps), DroppedPackets: int64(q.DroppedPackets), WindowMs: int64(q.WindowMS), ObservedAt: q.ObservedAt,
+					}
+				}
+				if storage := item.LatestSnapshot.Storage; storage != nil {
+					payload.LatestSnapshot.Storage = toOpenAPIDeviceStorage(storage)
 				}
 				if item.LatestSnapshot.DvrID != nil {
 					value := int64(*item.LatestSnapshot.DvrID)
@@ -125,6 +139,17 @@ func (h Handler) GetV1SystemFleetInventory(c *gin.Context, params openapi.GetV1S
 			},
 		}, nil
 	})
+}
+
+func toOpenAPIDeviceStorage(storage *devicehealthsnapshot.DeviceStorage) *openapi.DeviceStorage {
+	if storage == nil {
+		return nil
+	}
+	return &openapi.DeviceStorage{
+		State: openapi.DeviceStorageState(storage.State), DiskCount: int64(storage.DiskCount),
+		FailedDisks: int64(storage.FailedDisks), ObservedAt: storage.ObservedAt,
+		LastConclusiveState: optionalStringPtr(storage.LastConclusiveState), LastConclusiveObservedAt: storage.LastConclusiveObservedAt, RecoveryBlocked: storage.RecoveryBlocked,
+	}
 }
 
 func (h Handler) GetV1SystemFleetInventoryExport(c *gin.Context, params openapi.GetV1SystemFleetInventoryExportParams) {
@@ -154,19 +179,39 @@ func (h Handler) GetV1SystemFleetInventoryExport(c *gin.Context, params openapi.
 			filter.Query = *params.Query
 		}
 
-		payload, err := h.ctx.Deps.SystemUC.ExportFleetInventoryCSV(r.Context(), middleware.RequestContext(r), filter)
-		if err != nil {
-			httpErr := middleware.MapError(err)
-			middleware.WriteError(w, httpErr.Status, httpErr.Code, httpErr.Message, httpErr.Details)
-			return
-		}
-
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", buildFleetInventoryExportFilename(filter)))
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(payload)
+		writeFleetInventoryCSV(w, buildFleetInventoryExportFilename(filter), func(dst io.Writer) error {
+			return h.ctx.Deps.SystemUC.WriteFleetInventoryCSV(r.Context(), middleware.RequestContext(r), filter, dst)
+		})
 	}))
 	handler.ServeHTTP(c.Writer, c.Request)
+}
+
+type fleetCSVResponse struct {
+	http.ResponseWriter
+	filename string
+	started  bool
+}
+
+func (w *fleetCSVResponse) Write(data []byte) (int, error) {
+	if !w.started {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", w.filename))
+		w.WriteHeader(http.StatusOK)
+		w.started = true
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func writeFleetInventoryCSV(w http.ResponseWriter, filename string, export func(io.Writer) error) {
+	dst := &fleetCSVResponse{ResponseWriter: w, filename: filename}
+	if err := export(dst); err != nil {
+		if dst.started {
+			// Abort the transfer so a partial CSV cannot appear successful.
+			panic(http.ErrAbortHandler)
+		}
+		httpErr := middleware.MapError(err)
+		middleware.WriteError(w, httpErr.Status, httpErr.Code, httpErr.Message, httpErr.Details)
+	}
 }
 
 func buildFleetInventoryExportFilename(filter systemuc.FleetInventoryFilter) string {

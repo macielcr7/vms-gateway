@@ -183,6 +183,7 @@ func (u Usecase) RunDvrSyncApplyBatchJob(
 		applied,
 		failed,
 		fmt.Sprintf("%d DVR(s) aplicado(s), %d sem pendência e %d falha(s).", applied, skipped, failed),
+		true,
 	)
 	if err != nil {
 		return DvrSyncApplyBatchJobResult{}, err

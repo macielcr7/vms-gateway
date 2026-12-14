@@ -42,8 +42,16 @@ func (s *replayStatusRepoSpy) UpdateReplaySessionStatus(_ context.Context, _ req
 	return nil
 }
 
-func (s *replayStatusRepoSpy) ResetReplaySessionForRecover(context.Context, requestcontext.RequestContext, uint64) error {
+func (s *replayStatusRepoSpy) ReserveReplayRecovery(context.Context, requestcontext.RequestContext, uint64, uint64) (replaysessionentity.ReplaySession, bool, error) {
 	panic("not used")
+}
+
+func (s *replayStatusRepoSpy) UpdateReplayCapture(ctx context.Context, rctx requestcontext.RequestContext, replaySessionID, generation uint64, status, message, frameRate string) (replaysessionrepo.CaptureResult, error) {
+	if generation != s.session.CaptureGeneration {
+		return replaysessionrepo.CaptureResult{}, nil
+	}
+	err := s.UpdateReplaySessionStatus(ctx, rctx, replaySessionID, status, message, frameRate)
+	return replaysessionrepo.CaptureResult{Accepted: true, Changed: true}, err
 }
 
 type completeReplayAlertRepoSpy struct {
@@ -68,7 +76,7 @@ func (s *completeReplayAlertRepoSpy) ResolveAlert(context.Context, requestcontex
 }
 
 func TestCompleteReplay_Unavailable(t *testing.T) {
-	err := (Usecase{}).CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{ReplaySessionID: 1, Status: "completed"})
+	_, err := (Usecase{}).CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{ReplaySessionID: 1, Status: "completed"})
 	if err != interfaces.ErrUnavailable {
 		t.Fatalf("expected ErrUnavailable, got %v", err)
 	}
@@ -76,7 +84,7 @@ func TestCompleteReplay_Unavailable(t *testing.T) {
 
 func TestCompleteReplay_InvalidArgument(t *testing.T) {
 	u := Usecase{ReplaySessions: &replayStatusRepoSpy{}}
-	err := u.CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{ReplaySessionID: 1, Status: "downloading"})
+	_, err := u.CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{ReplaySessionID: 1, Status: "downloading"})
 	if err != interfaces.ErrInvalidArgument {
 		t.Fatalf("expected ErrInvalidArgument, got %v", err)
 	}
@@ -86,13 +94,13 @@ func TestCompleteReplay_Success(t *testing.T) {
 	repo := &replayStatusRepoSpy{}
 	u := Usecase{ReplaySessions: repo}
 
-	err := u.CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{
+	accepted, err := u.CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{
 		ReplaySessionID: 91,
 		Status:          " completed ",
 		SourceFrameRate: "12000/1001",
 	})
-	if err != nil {
-		t.Fatalf("unexpected err: %v", err)
+	if err != nil || !accepted {
+		t.Fatalf("callback accepted=%t err=%v", accepted, err)
 	}
 	if repo.calls != 1 {
 		t.Fatalf("calls=%d", repo.calls)
@@ -113,7 +121,7 @@ func TestCompleteReplay_FailedEmitsAlert(t *testing.T) {
 	alerts := &completeReplayAlertRepoSpy{}
 	u := Usecase{ReplaySessions: repo, Alerts: alerts}
 
-	err := u.CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{
+	_, err := u.CompleteReplay(context.Background(), requestcontext.RequestContext{}, CompleteReplayInput{
 		ReplaySessionID: 91,
 		Status:          "failed",
 	})

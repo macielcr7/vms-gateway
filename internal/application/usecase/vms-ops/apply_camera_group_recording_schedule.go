@@ -6,6 +6,7 @@ import (
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
+	cameragroupentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/camera_group"
 	bindingentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording_policy_binding"
 	recordingscheduleentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/recording_schedule"
 	"github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
@@ -56,7 +57,16 @@ func (u Usecase) ApplyCameraGroupRecordingSchedule(
 	if err != nil {
 		return CameraGroupRecordingScheduleBatchResult{}, err
 	}
+	return u.applyCameraGroupRecordingSchedule(ctx, rctx, group, params)
+}
 
+func (u Usecase) applyCameraGroupRecordingSchedule(
+	ctx context.Context,
+	rctx requestcontext.RequestContext,
+	group cameragroupentity.CameraGroup,
+	params CameraGroupRecordingScheduleBatchParams,
+) (CameraGroupRecordingScheduleBatchResult, error) {
+	groupID := group.ID
 	groupDvrID, groupCameraIDs := group.DvrID, group.CameraIDs
 	if groupDvrID == 0 || len(groupCameraIDs) == 0 {
 		return CameraGroupRecordingScheduleBatchResult{}, interfaces.ErrNotFound
@@ -75,20 +85,13 @@ func (u Usecase) ApplyCameraGroupRecordingSchedule(
 		}
 	}
 
-	seen := make(map[uint64]struct{}, len(groupCameraIDs))
+	groupCameraIDs = uniqueCameraGroupCameraIDs(groupCameraIDs)
 	result := CameraGroupRecordingScheduleBatchResult{
 		GroupID: groupID,
 		Items:   make([]CameraGroupRecordingScheduleBatchResultItem, 0, len(groupCameraIDs)),
 	}
 
 	for _, cameraID := range groupCameraIDs {
-		if cameraID == 0 {
-			continue
-		}
-		if _, ok := seen[cameraID]; ok {
-			continue
-		}
-		seen[cameraID] = struct{}{}
 		result.Total++
 
 		list, _, err := u.RecordingSchedules.ListRecordingSchedules(ctx, rctx, recordingschedulerepo.ListFilter{

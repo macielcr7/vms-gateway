@@ -99,23 +99,20 @@ func (u Usecase) UpdateUser(ctx context.Context, rctx requestcontext.RequestCont
 	return updated, nil
 }
 
-func (u Usecase) UpdateOwnPassword(ctx context.Context, rctx requestcontext.RequestContext, userID uint64, password string) (user.User, error) {
+func (u Usecase) UpdateOwnPassword(ctx context.Context, rctx requestcontext.RequestContext, userID, sessionID uint64, password string) (user.User, error) {
 	if u.Users == nil {
 		return user.User{}, interfaces.ErrUnavailable
 	}
-	if userID == 0 || rctx.UserID == 0 {
+	if userID == 0 || rctx.UserID == 0 || sessionID == 0 {
 		return user.User{}, interfaces.ErrUnauthorized
 	}
 	if rctx.UserID != userID {
 		return user.User{}, interfaces.ErrForbidden
 	}
-	if _, err := u.Users.GetUser(ctx, rctx, userID); err != nil {
-		return user.User{}, err
-	}
-
 	forcePasswordChange := false
 	updated, err := u.Users.UpdateUser(ctx, rctx, userID, user.UserPatch{
 		Password:            &password,
+		PasswordSessionID:   sessionID,
 		ForcePasswordChange: &forcePasswordChange,
 	})
 	if err != nil {

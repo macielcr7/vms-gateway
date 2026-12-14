@@ -20,6 +20,7 @@ import (
 	recordingrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/recording"
 	recordingpolicyrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/recording_policy"
 	recordingpolicybindingrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/recording_policy_binding"
+	recordingrecoveryrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/recording_recovery"
 	recordingschedulerepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/recording_schedule"
 	replaysessionrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/replay_session"
 )
@@ -39,6 +40,7 @@ type ReplayConversionRepository interface {
 }
 
 type Usecase struct {
+	AutomaticDVRIDs               map[uint64]bool
 	Dvrs                          dvrrepo.Repository
 	Cameras                       camerarepo.Repository
 	Alerts                        alertrepo.Repository
@@ -53,6 +55,7 @@ type Usecase struct {
 	RecordingPolicies             recordingpolicyrepo.Repository
 	RecordingPolicyBindings       recordingpolicybindingrepo.Repository
 	RecordingSchedules            recordingschedulerepo.Repository
+	RecordingRecovery             recordingrecoveryrepo.Repository
 	Recordings                    recordingrepo.Repository
 	RecordingConversions          RecordingConversionRepository
 	ReplaySessions                replaysessionrepo.Repository

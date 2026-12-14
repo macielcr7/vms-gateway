@@ -13,10 +13,6 @@ import (
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
-	iamexternalidentity "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/external_identity"
-	iamidentityprovider "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/identity_provider"
-	iamstatus "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/status"
-	iamuser "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/user"
 	activitylogrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/auth/activity_log"
 	authuserrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/auth/auth_user"
 	loginlockoutrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/auth/login_lockout"
@@ -26,7 +22,6 @@ import (
 	identityproviderrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/iam/identity_provider"
 	rolerepo "github.com/macielcr7/vms-gateway/internal/domain/repository/iam/role"
 	userrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/iam/user"
-	"github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
 )
 
 type Usecase struct {
@@ -35,6 +30,7 @@ type Usecase struct {
 	Roles                     rolerepo.Repository
 	IdentityProviders         identityproviderrepo.Repository
 	ExternalIdentities        externalidentityrepo.Repository
+	SSOBootstrapConfig        *interfaces.SSOProviderConfig
 	LoginLockouts             loginlockoutrepo.Repository
 	ServiceAccounts           authserviceaccountrepo.Repository
 	Sessions                  sessionrepo.RefreshRepository
@@ -161,7 +157,7 @@ func (u Usecase) Login(ctx context.Context, rctx requestcontext.RequestContext, 
 		}
 	}
 
-	res, err := u.issueSession(ctx, rctx, authUser.UserID, authUser.RoleID, ipAddress, userAgent, now)
+	res, err := u.issueSession(ctx, rctx, authUser.UserID, authUser.RoleID, authUser.AuthGeneration, ipAddress, userAgent, now)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -181,387 +177,6 @@ func (u Usecase) Login(ctx context.Context, rctx requestcontext.RequestContext, 
 	})
 
 	return res, nil
-}
-
-func (u Usecase) LoginWithSSO(ctx context.Context, rctx requestcontext.RequestContext, provider interfaces.SSOProviderDescriptor, identity interfaces.SSOIdentity, ipAddress, userAgent string, now time.Time) (LoginResult, error) {
-	if u.Users == nil || u.IdentityProviders == nil || u.ExternalIdentities == nil || u.Sessions == nil || u.TokenSigner == nil {
-		return LoginResult{}, interfaces.ErrUnavailable
-	}
-
-	provider.ID = strings.TrimSpace(provider.ID)
-	provider.Name = strings.TrimSpace(provider.Name)
-	provider.Type = strings.TrimSpace(provider.Type)
-	provider.IssuerURL = strings.TrimSpace(provider.IssuerURL)
-	identity.Email = strings.TrimSpace(identity.Email)
-	identity.Subject = strings.TrimSpace(identity.Subject)
-	identity.FullName = strings.TrimSpace(identity.FullName)
-
-	if provider.ID == "" || identity.Email == "" || identity.Subject == "" {
-		return LoginResult{}, interfaces.ErrInvalidArgument
-	}
-
-	identityProvider, err := u.IdentityProviders.UpsertIdentityProvider(ctx, rctx, identityproviderrepo.UpsertInput{
-		ProviderKey:                   provider.ID,
-		Name:                          defaultString(provider.Name, provider.ID),
-		Type:                          defaultString(provider.Type, "oidc"),
-		IssuerURL:                     provider.IssuerURL,
-		AllowEmailLinking:             true,
-		ApplyAllowedEmailDomainPolicy: false,
-		ApplyEmailLinkingPolicy:       false,
-		ApplyRequiredClaimsPolicy:     false,
-		ApplyProfileSyncPolicy:        false,
-		Status:                        iamstatus.EntityStatusActive,
-		ApplyRoleMappingConfig:        false,
-	})
-	if err != nil {
-		return LoginResult{}, err
-	}
-	if !isSSOEmailAllowed(identityProvider, identity.Email) {
-		u.observeAuthEvent("sso", "denied")
-		u.recordAuthAudit(ctx, rctx, activitylogrepo.CreateInput{
-			Action:       "auth.sso.denied",
-			ResourceType: "auth",
-			DetailsJSON: marshalAuditDetails(map[string]any{
-				"provider_id":           provider.ID,
-				"email":                 identity.Email,
-				"subject":               identity.Subject,
-				"allow_email_linking":   identityProvider.AllowEmailLinking,
-				"allowed_email_domains": identityProvider.AllowedEmailDomains,
-				"reason":                "email_domain_not_allowed",
-			}),
-			IPAddress: ipAddress,
-			UserAgent: userAgent,
-		})
-		return LoginResult{}, interfaces.ErrUnauthorized
-	}
-	if !isSSOClaimsAllowed(identityProvider, identity.Claims) {
-		u.observeAuthEvent("sso", "denied")
-		u.recordAuthAudit(ctx, rctx, activitylogrepo.CreateInput{
-			Action:       "auth.sso.denied",
-			ResourceType: "auth",
-			DetailsJSON: marshalAuditDetails(map[string]any{
-				"provider_id":     provider.ID,
-				"email":           identity.Email,
-				"subject":         identity.Subject,
-				"required_claims": identityProvider.RequiredClaims,
-				"claims":          identity.Claims,
-				"reason":          "required_claims_not_satisfied",
-			}),
-			IPAddress: ipAddress,
-			UserAgent: userAgent,
-		})
-		return LoginResult{}, interfaces.ErrUnauthorized
-	}
-
-	userID, roleID, createdBinding, err := u.resolveSSOUser(ctx, rctx, identityProvider, identity)
-	if err != nil {
-		if errors.Is(err, interfaces.ErrUnauthorized) || errors.Is(err, interfaces.ErrForbidden) {
-			u.observeAuthEvent("sso", "denied")
-			u.recordAuthAudit(ctx, rctx, activitylogrepo.CreateInput{
-				Action:       "auth.sso.denied",
-				ResourceType: "auth",
-				DetailsJSON: marshalAuditDetails(map[string]any{
-					"provider_id":           provider.ID,
-					"email":                 identity.Email,
-					"subject":               identity.Subject,
-					"allow_email_linking":   identityProvider.AllowEmailLinking,
-					"allowed_email_domains": identityProvider.AllowedEmailDomains,
-				}),
-				IPAddress: ipAddress,
-				UserAgent: userAgent,
-			})
-		}
-		return LoginResult{}, err
-	}
-	profileFieldsSynced, err := u.syncSSOProfile(ctx, rctx, userID, identityProvider, identity)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	roleID, roleSynced, err := u.syncSSORole(ctx, rctx, userID, roleID, identityProvider, identity)
-	if err != nil {
-		if errors.Is(err, interfaces.ErrUnauthorized) || errors.Is(err, interfaces.ErrForbidden) {
-			u.observeAuthEvent("sso", "denied")
-		}
-		return LoginResult{}, err
-	}
-
-	if _, err := u.ExternalIdentities.UpsertExternalIdentity(ctx, rctx, externalidentityrepo.UpsertInput{
-		IdentityProviderID: identityProvider.ID,
-		UserID:             userID,
-		ExternalSubject:    identity.Subject,
-		ExternalEmail:      identity.Email,
-		ExternalName:       identity.FullName,
-		LastLoginAt:        now.UTC(),
-	}); err != nil {
-		return LoginResult{}, err
-	}
-
-	res, err := u.issueSession(ctx, rctx, userID, roleID, ipAddress, userAgent, now.UTC())
-	if err != nil {
-		return LoginResult{}, err
-	}
-
-	u.observeAuthEvent("sso", "success")
-	u.recordAuthAudit(ctx, rctx, activitylogrepo.CreateInput{
-		UserID:       userID,
-		Action:       "auth.sso.success",
-		ResourceType: "auth_session",
-		ResourceID:   res.SessionID,
-		DetailsJSON: marshalAuditDetails(map[string]any{
-			"provider_id":     provider.ID,
-			"email":           identity.Email,
-			"subject":         identity.Subject,
-			"created_binding": createdBinding,
-			"profile_synced":  len(profileFieldsSynced) > 0,
-			"profile_fields":  profileFieldsSynced,
-			"role_synced":     roleSynced,
-			"role_id":         roleID,
-		}),
-		IPAddress: ipAddress,
-		UserAgent: userAgent,
-		SessionID: formatSessionID(res.SessionID),
-	})
-
-	return res, nil
-}
-
-func (u Usecase) resolveSSOUser(ctx context.Context, rctx requestcontext.RequestContext, identityProvider iamidentityprovider.IdentityProvider, identity interfaces.SSOIdentity) (uint64, uint64, bool, error) {
-	if explicit, err := u.ExternalIdentities.GetExternalIdentityByProviderSubject(ctx, rctx, identityProvider.ID, identity.Subject); err == nil {
-		found, err := u.Users.GetUser(ctx, rctx, explicit.UserID)
-		if err != nil {
-			return 0, 0, false, err
-		}
-		if found.Status != iamstatus.EntityStatusActive {
-			return 0, 0, false, interfaces.ErrUnauthorized
-		}
-		return found.ID, found.RoleID, false, nil
-	} else if !errors.Is(err, interfaces.ErrNotFound) {
-		return 0, 0, false, err
-	}
-
-	if !identityProvider.AllowEmailLinking {
-		return 0, 0, false, interfaces.ErrUnauthorized
-	}
-
-	items, _, err := u.Users.ListUsers(ctx, rctx, pagination.Pagination{
-		Page:    1,
-		PerPage: 50,
-		Query:   identity.Email,
-	}, 0, iamstatus.EntityStatusActive, false)
-	if err != nil {
-		return 0, 0, false, err
-	}
-
-	matches := make([]struct {
-		UserID uint64
-		RoleID uint64
-	}, 0, 1)
-	for _, item := range items {
-		if !strings.EqualFold(strings.TrimSpace(item.Email), identity.Email) {
-			continue
-		}
-		matches = append(matches, struct {
-			UserID uint64
-			RoleID uint64
-		}{UserID: item.ID, RoleID: item.RoleID})
-	}
-
-	if len(matches) != 1 {
-		return 0, 0, false, interfaces.ErrUnauthorized
-	}
-
-	if existing, err := u.ExternalIdentities.GetExternalIdentityByProviderUser(ctx, rctx, identityProvider.ID, matches[0].UserID); err == nil {
-		if !sameSSOSubject(existing, identity.Subject) {
-			return 0, 0, false, interfaces.ErrUnauthorized
-		}
-	} else if !errors.Is(err, interfaces.ErrNotFound) {
-		return 0, 0, false, err
-	}
-
-	return matches[0].UserID, matches[0].RoleID, true, nil
-}
-
-func sameSSOSubject(existing iamexternalidentity.ExternalIdentity, subject string) bool {
-	return strings.EqualFold(strings.TrimSpace(existing.ExternalSubject), strings.TrimSpace(subject))
-}
-
-func isSSOEmailAllowed(provider iamidentityprovider.IdentityProvider, email string) bool {
-	if len(provider.AllowedEmailDomains) == 0 {
-		return true
-	}
-	domain := emailDomain(email)
-	if domain == "" {
-		return false
-	}
-	for _, allowed := range provider.AllowedEmailDomains {
-		if strings.EqualFold(strings.TrimSpace(allowed), domain) {
-			return true
-		}
-	}
-	return false
-}
-
-func isSSOClaimsAllowed(provider iamidentityprovider.IdentityProvider, claims map[string][]string) bool {
-	if len(provider.RequiredClaims) == 0 {
-		return true
-	}
-	for _, requirement := range provider.RequiredClaims {
-		claimValues := claimValuesForKey(claims, requirement.ClaimKey)
-		if len(claimValues) == 0 {
-			return false
-		}
-		if !hasRequiredClaimValue(claimValues, requirement.AllowedValues) {
-			return false
-		}
-	}
-	return true
-}
-
-func hasRequiredClaimValue(actualValues, allowedValues []string) bool {
-	if len(actualValues) == 0 || len(allowedValues) == 0 {
-		return false
-	}
-	for _, actualValue := range actualValues {
-		for _, allowedValue := range allowedValues {
-			if strings.EqualFold(strings.TrimSpace(actualValue), strings.TrimSpace(allowedValue)) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func emailDomain(email string) string {
-	email = strings.TrimSpace(strings.ToLower(email))
-	at := strings.LastIndex(email, "@")
-	if at <= 0 || at >= len(email)-1 {
-		return ""
-	}
-	return email[at+1:]
-}
-
-func (u Usecase) syncSSOProfile(ctx context.Context, rctx requestcontext.RequestContext, userID uint64, provider iamidentityprovider.IdentityProvider, identity interfaces.SSOIdentity) ([]string, error) {
-	if !provider.SyncEmail && !provider.SyncFullName && strings.TrimSpace(provider.DepartmentClaimKey) == "" {
-		return nil, nil
-	}
-
-	current, err := u.Users.GetUser(ctx, rctx, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	patch := iamuser.UserPatch{}
-	fields := make([]string, 0, 3)
-
-	if provider.SyncEmail {
-		email := strings.TrimSpace(identity.Email)
-		if email != "" && !strings.EqualFold(strings.TrimSpace(current.Email), email) {
-			patch.Email = &email
-			fields = append(fields, "email")
-		}
-	}
-
-	if provider.SyncFullName {
-		fullName := strings.TrimSpace(identity.FullName)
-		if fullName != "" && strings.TrimSpace(current.FullName) != fullName {
-			patch.FullName = &fullName
-			fields = append(fields, "full_name")
-		}
-	}
-
-	if department, ok := firstClaimValue(identity.Claims, provider.DepartmentClaimKey); ok && strings.TrimSpace(current.Department) != department {
-		patch.Department = &department
-		fields = append(fields, "department")
-	}
-
-	if len(fields) == 0 {
-		return nil, nil
-	}
-
-	if _, err := u.Users.UpdateUser(ctx, rctx, userID, patch); err != nil {
-		return nil, err
-	}
-
-	return fields, nil
-}
-
-func (u Usecase) syncSSORole(ctx context.Context, rctx requestcontext.RequestContext, userID, currentRoleID uint64, provider iamidentityprovider.IdentityProvider, identity interfaces.SSOIdentity) (uint64, bool, error) {
-	if !provider.SyncRole {
-		return currentRoleID, false, nil
-	}
-	resolvedRoleID, enforced, err := resolveSSORole(provider, identity.Claims)
-	if err != nil {
-		return 0, false, err
-	}
-	if !enforced || resolvedRoleID == 0 || resolvedRoleID == currentRoleID {
-		return currentRoleID, false, nil
-	}
-
-	updated, err := u.Users.UpdateUser(ctx, rctx, userID, iamuser.UserPatch{RoleID: &resolvedRoleID})
-	if err != nil {
-		return 0, false, err
-	}
-	if u.RBACCache != nil {
-		u.RBACCache.InvalidateRoles(currentRoleID, resolvedRoleID)
-	}
-	if updated.RoleID != 0 {
-		return updated.RoleID, true, nil
-	}
-	return resolvedRoleID, true, nil
-}
-
-func resolveSSORole(provider iamidentityprovider.IdentityProvider, claims map[string][]string) (uint64, bool, error) {
-	if strings.TrimSpace(provider.RoleClaimKey) == "" && provider.DefaultRoleID == 0 && len(provider.RoleMappings) == 0 {
-		return 0, false, nil
-	}
-
-	if provider.RoleClaimKey != "" && len(provider.RoleMappings) > 0 {
-		for _, claimValue := range claimValuesForKey(claims, provider.RoleClaimKey) {
-			for _, mapping := range provider.RoleMappings {
-				if strings.EqualFold(strings.TrimSpace(mapping.ClaimValue), strings.TrimSpace(claimValue)) {
-					return mapping.RoleID, true, nil
-				}
-			}
-		}
-	}
-
-	if provider.DefaultRoleID > 0 {
-		return provider.DefaultRoleID, true, nil
-	}
-
-	return 0, true, interfaces.ErrUnauthorized
-}
-
-func claimValuesForKey(claims map[string][]string, key string) []string {
-	key = strings.TrimSpace(key)
-	if key == "" || len(claims) == 0 {
-		return nil
-	}
-	for claimKey, values := range claims {
-		if strings.EqualFold(strings.TrimSpace(claimKey), key) {
-			return values
-		}
-	}
-	return nil
-}
-
-func firstClaimValue(claims map[string][]string, key string) (string, bool) {
-	for _, value := range claimValuesForKey(claims, key) {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		return value, true
-	}
-	return "", false
-}
-
-func defaultString(value, fallback string) string {
-	value = strings.TrimSpace(value)
-	if value != "" {
-		return value
-	}
-	return strings.TrimSpace(fallback)
 }
 
 func (u Usecase) Refresh(ctx context.Context, rctx requestcontext.RequestContext, refreshToken string, now time.Time) (LoginResult, error) {
@@ -586,6 +201,18 @@ func (u Usecase) Refresh(ctx context.Context, rctx requestcontext.RequestContext
 			return LoginResult{}, interfaces.ErrUnauthorized
 		}
 		return LoginResult{}, err
+	}
+	if sess.SessionID == 0 || sess.UserID == 0 || !sess.IsActive || !sess.ExpiresAt.After(now) {
+		return LoginResult{}, interfaces.ErrUnauthorized
+	}
+	if sess.ForcePasswordChange {
+		u.recordAuthAudit(ctx, rctx, activitylogrepo.CreateInput{
+			UserID: sess.UserID, Action: "auth.refresh.denied", ResourceType: "auth_session",
+			ResourceID: sess.SessionID, SessionID: formatSessionID(sess.SessionID),
+			DetailsJSON: marshalAuditDetails(map[string]any{"reason": "password_change_required"}),
+			IPAddress:   rctx.IP, UserAgent: rctx.UserAgent,
+		})
+		return LoginResult{}, ErrPasswordChangeRequired
 	}
 	if sess.RoleID == syndicRoleID && sess.CondominiumID == 0 {
 		u.recordAuthAudit(ctx, rctx, activitylogrepo.CreateInput{
@@ -639,14 +266,14 @@ func (u Usecase) Refresh(ctx context.Context, rctx requestcontext.RequestContext
 	}, nil
 }
 
-func (u Usecase) issueSession(ctx context.Context, rctx requestcontext.RequestContext, userID, roleID uint64, ipAddress, userAgent string, now time.Time) (LoginResult, error) {
+func (u Usecase) issueSession(ctx context.Context, rctx requestcontext.RequestContext, userID, roleID, authGeneration uint64, ipAddress, userAgent string, now time.Time) (LoginResult, error) {
 	refreshTok, refreshHash, err := generateRefreshToken()
 	if err != nil {
 		return LoginResult{}, interfaces.ErrUnavailable
 	}
 
 	expiresAt := now.UTC().Add(u.RefreshTTL)
-	sessionID, err := u.Sessions.CreateSession(ctx, rctx, userID, refreshHash, expiresAt, ipAddress, userAgent)
+	sessionID, err := u.Sessions.CreateSession(ctx, rctx, userID, authGeneration, refreshHash, expiresAt, ipAddress, userAgent)
 	if err != nil {
 		return LoginResult{}, err
 	}

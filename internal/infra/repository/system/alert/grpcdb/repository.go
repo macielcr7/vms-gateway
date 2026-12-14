@@ -36,7 +36,7 @@ func (r *Repository) UpsertAlert(ctx context.Context, rctx requestcontext.Reques
 	if resp.GetAlert() == nil {
 		return alertentity.Alert{}, false, fmt.Errorf("missing alert in response")
 	}
-	return toDomainAlert(resp.GetAlert()), resp.GetDeduplicated(), nil
+	return ToDomainAlert(resp.GetAlert()), resp.GetDeduplicated(), nil
 }
 
 func (r *Repository) ListAlerts(ctx context.Context, rctx requestcontext.RequestContext, filter alertrepo.ListFilter) ([]alertentity.Alert, error) {
@@ -61,7 +61,7 @@ func (r *Repository) ListAlerts(ctx context.Context, rctx requestcontext.Request
 		if item == nil {
 			continue
 		}
-		out = append(out, toDomainAlert(item))
+		out = append(out, ToDomainAlert(item))
 	}
 	return out, nil
 }
@@ -95,7 +95,7 @@ func (r *Repository) AcknowledgeAlert(ctx context.Context, rctx requestcontext.R
 	if resp.GetAlert() == nil {
 		return alertentity.Alert{}, false, fmt.Errorf("missing alert in response")
 	}
-	return toDomainAlert(resp.GetAlert()), resp.GetUpdated(), nil
+	return ToDomainAlert(resp.GetAlert()), resp.GetUpdated(), nil
 }
 
 func (r *Repository) ResolveAlert(ctx context.Context, rctx requestcontext.RequestContext, alertID uint64) (alertentity.Alert, bool, error) {
@@ -109,10 +109,11 @@ func (r *Repository) ResolveAlert(ctx context.Context, rctx requestcontext.Reque
 	if resp.GetAlert() == nil {
 		return alertentity.Alert{}, false, fmt.Errorf("missing alert in response")
 	}
-	return toDomainAlert(resp.GetAlert()), resp.GetUpdated(), nil
+	return ToDomainAlert(resp.GetAlert()), resp.GetUpdated(), nil
 }
 
-func toDomainAlert(in *systempb.SystemAlert) alertentity.Alert {
+// ToDomainAlert maps alerts from both the alert list and the fleet inventory.
+func ToDomainAlert(in *systempb.SystemAlert) alertentity.Alert {
 	if in == nil {
 		return alertentity.Alert{}
 	}

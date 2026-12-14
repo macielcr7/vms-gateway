@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"net/url"
@@ -10,8 +11,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
+	"github.com/macielcr7/vms-gateway/internal/application/service/sso"
 	identityprovider "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/identity_provider"
-	iamstatus "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/status"
 	"github.com/macielcr7/vms-gateway/internal/infra/api/middleware"
 	openapi "github.com/macielcr7/vms-gateway/internal/infra/api/openapi"
 )
@@ -74,6 +75,7 @@ func (h Handler) GetV1AuthSsoProviderIdStart(c *gin.Context, providerId string, 
 		}
 		payload := ssoStatePayload{
 			ProviderID:   provider.Descriptor().ID,
+			IssuerURL:    provider.Descriptor().IssuerURL,
 			State:        state,
 			CodeVerifier: verifier,
 			Nonce:        nonce,
@@ -113,30 +115,34 @@ func (h Handler) GetV1AuthSsoProviderIdCallback(c *gin.Context, providerId strin
 		}
 
 		payload, ok := readSSOStateCookie(r, h.ctx.Cfg)
-		if !ok || !strings.EqualFold(payload.ProviderID, provider.Descriptor().ID) {
+		descriptor := provider.Descriptor()
+		if !ok || !strings.EqualFold(payload.ProviderID, descriptor.ID) || payload.IssuerURL != descriptor.IssuerURL ||
+			params.State == nil || subtle.ConstantTimeCompare([]byte(payload.State), []byte(*params.State)) != 1 {
 			clearSSOStateCookie(w, h.ctx.Cfg)
 			http.Redirect(w, r, ssoFailureRedirectURL("invalid_state"), http.StatusFound)
 			return
 		}
 
 		if params.Error != nil && strings.TrimSpace(*params.Error) != "" {
+			code := "callback_failed"
+			if *params.Error == "access_denied" {
+				h.ctx.Deps.AuthUC.RecordSSOProviderDenial(r.Context(), middleware.RequestContext(r), descriptor.ID)
+				code = "access_denied"
+			}
 			clearSSOStateCookie(w, h.ctx.Cfg)
-			http.Redirect(w, r, ssoFailureRedirectURL(strings.TrimSpace(*params.Error)), http.StatusFound)
+			http.Redirect(w, r, ssoFailureRedirectURL(code), http.StatusFound)
 			return
 		}
-		if params.Code == nil || strings.TrimSpace(*params.Code) == "" || params.State == nil || strings.TrimSpace(*params.State) == "" {
+		if params.Code == nil || strings.TrimSpace(*params.Code) == "" {
 			clearSSOStateCookie(w, h.ctx.Cfg)
 			http.Redirect(w, r, ssoFailureRedirectURL("callback_failed"), http.StatusFound)
 			return
 		}
-		if strings.TrimSpace(payload.State) != strings.TrimSpace(*params.State) {
-			clearSSOStateCookie(w, h.ctx.Cfg)
-			http.Redirect(w, r, ssoFailureRedirectURL("invalid_state"), http.StatusFound)
-			return
-		}
-
-		identity, err := provider.ExchangeCode(r.Context(), strings.TrimSpace(*params.Code), payload.CodeVerifier, payload.Nonce)
+		identity, err := provider.ExchangeCode(r.Context(), *params.Code, payload.CodeVerifier, payload.Nonce)
 		if err != nil {
+			if errors.Is(err, interfaces.ErrUnauthorized) {
+				h.ctx.Deps.AuthUC.RecordSSOIdentityVerificationFailure(r.Context(), middleware.RequestContext(r), descriptor.ID)
+			}
 			clearSSOStateCookie(w, h.ctx.Cfg)
 			http.Redirect(w, r, ssoFailureRedirectURL(ssoErrorCodeFromErr(err)), http.StatusFound)
 			return
@@ -145,7 +151,7 @@ func (h Handler) GetV1AuthSsoProviderIdCallback(c *gin.Context, providerId strin
 		res, err := h.ctx.Deps.AuthUC.LoginWithSSO(
 			r.Context(),
 			middleware.RequestContext(r),
-			provider.Descriptor(),
+			descriptor,
 			identity,
 			middleware.ClientIP(r),
 			r.UserAgent(),
@@ -165,9 +171,9 @@ func (h Handler) GetV1AuthSsoProviderIdCallback(c *gin.Context, providerId strin
 }
 
 func (h Handler) listPublicSSOProviderDescriptors(r *http.Request) ([]interfaces.SSOProviderDescriptor, *middleware.HTTPError) {
-	items, available, httpErr := h.listPersistedIdentityProviders(r)
-	if httpErr != nil {
-		return nil, httpErr
+	items, err := h.ctx.Deps.IamUC.ListIdentityProviders(r.Context(), middleware.RequestContext(r))
+	if err != nil {
+		return nil, middleware.MapError(err)
 	}
 
 	seen := make(map[string]struct{}, len(items))
@@ -175,17 +181,9 @@ func (h Handler) listPublicSSOProviderDescriptors(r *http.Request) ([]interfaces
 	for _, item := range items {
 		key := normalizedProviderKey(item.ProviderKey)
 		seen[key] = struct{}{}
-		if !isRuntimeEnabledIdentityProvider(item) {
-			continue
+		if provider := h.buildProvider(item); provider != nil {
+			out = append(out, provider.Descriptor())
 		}
-		out = append(out, descriptorFromIdentityProvider(item))
-	}
-
-	if !available {
-		if descriptor, ok := h.bootstrapProviderDescriptor(); ok {
-			out = append(out, descriptor)
-		}
-		return out, nil
 	}
 
 	if descriptor, ok := h.bootstrapProviderDescriptor(); ok {
@@ -205,12 +203,9 @@ func (h Handler) resolveSSOProvider(r *http.Request, providerID string) (interfa
 
 	item, err := h.ctx.Deps.IamUC.GetIdentityProviderByProviderKey(r.Context(), middleware.RequestContext(r), providerID)
 	if err == nil {
-		if !isRuntimeEnabledIdentityProvider(item) {
-			return nil, nil
-		}
 		return h.buildProvider(item), nil
 	}
-	if err != nil && err != interfaces.ErrNotFound && err != interfaces.ErrUnavailable {
+	if !errors.Is(err, interfaces.ErrNotFound) {
 		return nil, middleware.MapError(err)
 	}
 
@@ -220,22 +215,12 @@ func (h Handler) resolveSSOProvider(r *http.Request, providerID string) (interfa
 	return nil, nil
 }
 
-func (h Handler) listPersistedIdentityProviders(r *http.Request) ([]identityprovider.IdentityProvider, bool, *middleware.HTTPError) {
-	items, err := h.ctx.Deps.IamUC.ListIdentityProviders(r.Context(), middleware.RequestContext(r))
-	if err != nil {
-		if err == interfaces.ErrUnavailable {
-			return nil, false, nil
-		}
-		return nil, false, middleware.MapError(err)
-	}
-	return items, true, nil
-}
-
 func (h Handler) buildProvider(item identityprovider.IdentityProvider) interfaces.SSOProvider {
-	if h.ctx.Deps.SSOProviderFactory == nil {
+	item, _ = sso.EffectiveProvider(item, h.ctx.Deps.SSOBootstrapConfig)
+	if !sso.RuntimeEnabled(item) || h.ctx.Deps.SSOProviderFactory == nil {
 		return nil
 	}
-	return h.ctx.Deps.SSOProviderFactory.Build(interfaces.SSOProviderConfig{
+	provider := h.ctx.Deps.SSOProviderFactory.Build(interfaces.SSOProviderConfig{
 		ID:           item.ProviderKey,
 		Name:         item.Name,
 		Type:         item.Type,
@@ -245,6 +230,10 @@ func (h Handler) buildProvider(item identityprovider.IdentityProvider) interface
 		RedirectURL:  item.RedirectURL,
 		Scopes:       item.Scopes,
 	})
+	if provider == nil || !provider.Enabled() {
+		return nil
+	}
+	return provider
 }
 
 func (h Handler) bootstrapProvider(providerID string) (interfaces.SSOProvider, bool) {
@@ -282,40 +271,6 @@ func (h Handler) bootstrapProviderDescriptor() (interfaces.SSOProviderDescriptor
 		return interfaces.SSOProviderDescriptor{}, false
 	}
 	return provider.Descriptor(), true
-}
-
-func descriptorFromIdentityProvider(item identityprovider.IdentityProvider) interfaces.SSOProviderDescriptor {
-	return interfaces.SSOProviderDescriptor{
-		ID:        item.ProviderKey,
-		Name:      effectiveProviderName(item.Name, item.ProviderKey),
-		Type:      defaultProviderType(item.Type),
-		IssuerURL: item.IssuerURL,
-	}
-}
-
-func isRuntimeEnabledIdentityProvider(item identityprovider.IdentityProvider) bool {
-	return item.Status == iamstatus.EntityStatusActive &&
-		strings.EqualFold(defaultProviderType(item.Type), "oidc") &&
-		strings.TrimSpace(item.IssuerURL) != "" &&
-		strings.TrimSpace(item.ClientID) != "" &&
-		strings.TrimSpace(item.ClientSecret) != "" &&
-		strings.TrimSpace(item.RedirectURL) != ""
-}
-
-func effectiveProviderName(name, fallback string) string {
-	name = strings.TrimSpace(name)
-	if name != "" {
-		return name
-	}
-	return strings.TrimSpace(fallback)
-}
-
-func defaultProviderType(providerType string) string {
-	providerType = strings.ToLower(strings.TrimSpace(providerType))
-	if providerType == "" {
-		return "oidc"
-	}
-	return providerType
 }
 
 func normalizedProviderKey(value string) string {

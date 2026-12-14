@@ -237,6 +237,12 @@ func (s *Server) PatchV1DatabaseServiceAccountsId(c *gin.Context, id int64) {
 func (s *Server) PostV1DatabaseServiceAccountsIdRotateSecret(c *gin.Context, id int64) {
 	s.iamServiceAccount.PostV1DatabaseServiceAccountsIdRotateSecret(c, id)
 }
+func (s *Server) GetV1SystemStorageIncidents(c *gin.Context, p openapi.GetV1SystemStorageIncidentsParams) {
+	s.systemAlert.GetV1SystemStorageIncidents(c, p)
+}
+func (s *Server) PatchV1SystemStorageIncidentsIncidentId(c *gin.Context, incidentID int64) {
+	s.systemAlert.PatchV1SystemStorageIncidentsIncidentId(c, incidentID)
+}
 func (s *Server) GetV1SystemAlerts(c *gin.Context, params openapi.GetV1SystemAlertsParams) {
 	s.systemAlert.GetV1SystemAlerts(c, params)
 }
@@ -282,6 +288,12 @@ func (s *Server) GetV1SystemWebhooksDeliveries(c *gin.Context, params openapi.Ge
 func (s *Server) GetV1SystemSsoExternalIdentities(c *gin.Context, params openapi.GetV1SystemSsoExternalIdentitiesParams) {
 	s.systemSSO.GetV1SystemSsoExternalIdentities(c, params)
 }
+func (s *Server) PostV1SystemSsoExternalIdentities(c *gin.Context) {
+	s.systemSSO.PostV1SystemSsoExternalIdentities(c)
+}
+func (s *Server) PostV1SystemSsoIdentityProvidersProviderKeyTest(c *gin.Context, providerKey string) {
+	s.systemSSO.PostV1SystemSsoIdentityProvidersProviderKeyTest(c, providerKey)
+}
 func (s *Server) DeleteV1SystemSsoExternalIdentitiesExternalIdentityId(c *gin.Context, externalIdentityId int64) {
 	s.systemSSO.DeleteV1SystemSsoExternalIdentitiesExternalIdentityId(c, externalIdentityId)
 }
@@ -300,8 +312,11 @@ func (s *Server) PatchV1SystemSsoIdentityProvidersProviderKey(c *gin.Context, pr
 func (s *Server) GetV1VmsBulkOperationJobs(c *gin.Context, params openapi.GetV1VmsBulkOperationJobsParams) {
 	s.vmsBulkOperationJobs.GetV1VmsBulkOperationJobs(c, params)
 }
-func (s *Server) GetV1VmsBulkOperationJobsJobId(c *gin.Context, jobId int64) {
-	s.vmsBulkOperationJobs.GetV1VmsBulkOperationJobsJobId(c, jobId)
+func (s *Server) GetV1VmsBulkOperationJobsJobId(c *gin.Context, jobId int64, params openapi.GetV1VmsBulkOperationJobsJobIdParams) {
+	s.vmsBulkOperationJobs.GetV1VmsBulkOperationJobsJobId(c, jobId, params)
+}
+func (s *Server) GetV1VmsBulkOperationJobsJobIdItems(c *gin.Context, jobId int64, params openapi.GetV1VmsBulkOperationJobsJobIdItemsParams) {
+	s.vmsBulkOperationJobs.GetV1VmsBulkOperationJobsJobIdItems(c, jobId, params)
 }
 func (s *Server) PostV1VmsDvrsImportJobs(c *gin.Context) {
 	s.vmsDvrSync.PostV1VmsDvrsImportJobs(c)
@@ -442,6 +457,15 @@ func (s *Server) DeleteV1VmsRecordingProfilesProfileId(c *gin.Context, profileId
 func (s *Server) GetV1VmsRecordingPolicy(c *gin.Context) {
 	s.vmsRecordingPolicy.GetV1VmsRecordingPolicy(c)
 }
+func (s *Server) GetV1VmsRecordingRecovery(c *gin.Context, params openapi.GetV1VmsRecordingRecoveryParams) {
+	s.vmsRecordingSchedules.GetV1VmsRecordingRecovery(c, params)
+}
+func (s *Server) PutV1VmsRecordingRecovery(c *gin.Context) {
+	s.vmsRecordingSchedules.PutV1VmsRecordingRecovery(c)
+}
+func (s *Server) GetV1VmsRecordingCoverage(c *gin.Context, params openapi.GetV1VmsRecordingCoverageParams) {
+	s.vmsRecordingSchedules.GetV1VmsRecordingCoverage(c, params)
+}
 func (s *Server) GetV1VmsRecordingSchedules(c *gin.Context, params openapi.GetV1VmsRecordingSchedulesParams) {
 	s.vmsRecordingSchedules.GetV1VmsRecordingSchedules(c, params)
 }
@@ -483,6 +507,9 @@ func (s *Server) DeleteV1VmsLiveWallLayoutsLayoutId(c *gin.Context, layoutId int
 }
 func (s *Server) PostV1VmsDvrDvrIdPeriodRecordingRequests(c *gin.Context, dvrId int64) {
 	s.vmsPeriodRequests.PostV1VmsDvrDvrIdPeriodRecordingRequests(c, dvrId)
+}
+func (s *Server) PostV1VmsDvrDvrIdTimelineRecoveries(c *gin.Context, dvrId int64) {
+	s.vmsPeriodRequests.PostV1VmsDvrDvrIdTimelineRecoveries(c, dvrId)
 }
 func (s *Server) GetV1VmsPeriodRecordingRequests(c *gin.Context, params openapi.GetV1VmsPeriodRecordingRequestsParams) {
 	s.vmsPeriodRequests.GetV1VmsPeriodRecordingRequests(c, params)

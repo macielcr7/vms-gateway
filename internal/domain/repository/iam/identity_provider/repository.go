@@ -2,6 +2,7 @@ package identity_provider
 
 import (
 	"context"
+	"time"
 
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	identityprovider "github.com/macielcr7/vms-gateway/internal/domain/entity/iam/identity_provider"
@@ -9,6 +10,8 @@ import (
 )
 
 type UpsertInput struct {
+	CreateOnly                    bool
+	UpdateOnly                    bool
 	ProviderKey                   string
 	Name                          string
 	Type                          string
@@ -33,6 +36,11 @@ type UpsertInput struct {
 	ApplyProfileSyncPolicy        bool
 	ApplyRoleMappingConfig        bool
 	Status                        iamstatus.EntityStatus
+}
+
+// ConnectionTestRecorder stores the result of testing a provider's saved connection.
+type ConnectionTestRecorder interface {
+	RecordConnectionTest(ctx context.Context, rctx requestcontext.RequestContext, providerKey string, testedAt time.Time, success bool, message string) error
 }
 
 type Repository interface {

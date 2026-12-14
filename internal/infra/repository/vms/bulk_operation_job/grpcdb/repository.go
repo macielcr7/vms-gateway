@@ -2,14 +2,22 @@ package grpcdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	bulkjobentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/bulk_operation_job"
 	"github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
 	bulkjobrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/bulk_operation_job"
 	grpcdbshared "github.com/macielcr7/vms-gateway/internal/infra/repository/shared/grpcdb"
 	mediapb "github.com/macielcr7/vms-proto-go/gen/database/media"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	maxInlineJobBytes = 4 * 1024 * 1024
+	maxInlineJobItems = 20_000
 )
 
 type Repository struct {
@@ -36,22 +44,68 @@ func (r *Repository) CreateBulkOperationJob(ctx context.Context, rctx requestcon
 		RequestPayloadJson: params.RequestPayload,
 		Items:              items,
 		CreatedByUserId:    rctx.UserID,
+		SummaryOnly:        true,
 	})
 	if err != nil {
 		return bulkjobentity.Job{}, grpcdbshared.MapGRPCError(err)
 	}
-	return mapBulkOperationJob(resp.GetJob())
+	return r.jobResponse(ctx, rctx, resp.GetJob(), params.IncludeItems)
 }
 
 func (r *Repository) GetBulkOperationJob(ctx context.Context, rctx requestcontext.RequestContext, jobID uint64) (bulkjobentity.Job, error) {
+	return r.getBulkOperationJob(ctx, rctx, jobID, true)
+}
+
+func (r *Repository) GetBulkOperationJobSummary(ctx context.Context, rctx requestcontext.RequestContext, jobID uint64) (bulkjobentity.Job, error) {
+	return r.getBulkOperationJob(ctx, rctx, jobID, false)
+}
+
+func (r *Repository) getBulkOperationJob(ctx context.Context, rctx requestcontext.RequestContext, jobID uint64, includeItems bool) (bulkjobentity.Job, error) {
 	resp, err := r.client.Media.GetBulkOperationJob(ctx, &mediapb.GetBulkOperationJobRequest{
-		Context: grpcdbshared.ToCommonRequestContext(rctx),
-		JobId:   jobID,
+		Context:     grpcdbshared.ToCommonRequestContext(rctx),
+		JobId:       jobID,
+		SummaryOnly: true,
 	})
 	if err != nil {
 		return bulkjobentity.Job{}, grpcdbshared.MapGRPCError(err)
 	}
-	return mapBulkOperationJob(resp.GetJob())
+	return r.jobResponse(ctx, rctx, resp.GetJob(), includeItems)
+}
+
+func (r *Repository) ListBulkOperationJobItems(ctx context.Context, rctx requestcontext.RequestContext, jobID, afterItemID uint64, limit uint32) (bulkjobrepo.ItemPage, error) {
+	page, _, err := r.listItems(ctx, rctx, jobID, afterItemID, limit)
+	return page, err
+}
+
+func (r *Repository) listItems(ctx context.Context, rctx requestcontext.RequestContext, jobID, afterItemID uint64, limit uint32) (bulkjobrepo.ItemPage, int, error) {
+	resp, err := r.client.Media.ListBulkOperationJobItems(ctx, &mediapb.ListBulkOperationJobItemsRequest{
+		Context:     grpcdbshared.ToCommonRequestContext(rctx),
+		JobId:       jobID,
+		AfterItemId: afterItemID,
+		Limit:       limit,
+	})
+	if err != nil {
+		return bulkjobrepo.ItemPage{}, 0, grpcdbshared.MapGRPCError(err)
+	}
+	items := make([]bulkjobentity.JobItem, 0, len(resp.GetItems()))
+	lastID := afterItemID
+	for _, item := range resp.GetItems() {
+		mapped, err := mapBulkOperationJobItem(item)
+		if err != nil {
+			return bulkjobrepo.ItemPage{}, 0, err
+		}
+		if mapped.ID <= lastID || mapped.JobID != jobID {
+			return bulkjobrepo.ItemPage{}, 0, fmt.Errorf("invalid bulk operation job item order or job ID")
+		}
+		items = append(items, mapped)
+		lastID = mapped.ID
+	}
+	next := resp.GetNextAfterItemId()
+	if next != 0 && (next != lastID || len(items) == 0) {
+		return bulkjobrepo.ItemPage{}, 0, fmt.Errorf("invalid bulk operation job item cursor")
+	}
+	inlineBytes := proto.Size(&mediapb.BulkOperationJob{Items: resp.GetItems()})
+	return bulkjobrepo.ItemPage{Items: items, NextAfterItemID: next}, inlineBytes, nil
 }
 
 func (r *Repository) ListBulkOperationJobs(ctx context.Context, rctx requestcontext.RequestContext, filter bulkjobrepo.ListFilter, p pagination.Pagination) ([]bulkjobentity.Job, pagination.Meta, error) {
@@ -98,11 +152,49 @@ func (r *Repository) UpdateBulkOperationJob(ctx context.Context, rctx requestcon
 		FailedItems:    params.FailedItems,
 		StartedAt:      grpcdbshared.TimeToTsOptional(params.StartedAt),
 		CompletedAt:    grpcdbshared.TimeToTsOptional(params.CompletedAt),
+		SummaryOnly:    true,
 	})
 	if err != nil {
 		return bulkjobentity.Job{}, grpcdbshared.MapGRPCError(err)
 	}
-	return mapBulkOperationJob(resp.GetJob())
+	return r.jobResponse(ctx, rctx, resp.GetJob(), params.IncludeItems)
+}
+
+func (r *Repository) jobResponse(ctx context.Context, rctx requestcontext.RequestContext, item *mediapb.BulkOperationJob, includeItems bool) (bulkjobentity.Job, error) {
+	job, err := mapBulkOperationJob(item)
+	if err != nil {
+		return bulkjobentity.Job{}, err
+	}
+	if !includeItems {
+		job.Items = nil
+		return job, nil
+	}
+	// A Database replica from before summary_only may still return inline items.
+	if len(job.Items) != 0 {
+		return job, nil
+	}
+	used := proto.Size(item) + 5 // Tag and length for the job response wrapper.
+	var afterID uint64
+	for {
+		page, pageBytes, err := r.listItems(ctx, rctx, job.ID, afterID, 50)
+		if err != nil {
+			if errors.Is(err, interfaces.ErrNotImplemented) && afterID == 0 && job.TotalItems == 0 {
+				return job, nil
+			}
+			return bulkjobentity.Job{}, err
+		}
+		used += pageBytes
+		if used > maxInlineJobBytes || len(job.Items)+len(page.Items) > maxInlineJobItems {
+			job.Items = nil
+			job.ItemsPaginated = true
+			return job, nil
+		}
+		job.Items = append(job.Items, page.Items...)
+		if page.NextAfterItemID == 0 {
+			return job, nil
+		}
+		afterID = page.NextAfterItemID
+	}
 }
 
 func (r *Repository) UpdateBulkOperationJobItem(ctx context.Context, rctx requestcontext.RequestContext, jobID uint64, resourceKind string, resourceID uint64, params bulkjobrepo.UpdateItemParams) (bulkjobentity.JobItem, error) {

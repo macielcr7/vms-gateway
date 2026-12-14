@@ -107,6 +107,7 @@ func (u Usecase) RunCameraGroupPatchJob(ctx context.Context, rctx requestcontext
 		SucceededItems: &succeededItems,
 		FailedItems:    &failedItems,
 		CompletedAt:    &completedAt,
+		IncludeItems:   true,
 	})
 }
 

@@ -36,7 +36,7 @@ func (tokenVerifierStub) VerifyAccessToken(string, time.Time) (sessionentity.Ses
 
 type sessionRepoStub struct{}
 
-func (sessionRepoStub) CreateSession(context.Context, requestcontext.RequestContext, uint64, string, time.Time, string, string) (uint64, error) {
+func (sessionRepoStub) CreateSession(context.Context, requestcontext.RequestContext, uint64, uint64, string, time.Time, string, string) (uint64, error) {
 	return 0, nil
 }
 func (sessionRepoStub) GetSession(context.Context, requestcontext.RequestContext, uint64) (sessionentity.Session, error) {
@@ -91,11 +91,11 @@ func (r *captureIdempotencyRepo) AcquireIdempotencyKey(_ context.Context, _ requ
 	return r.status, r.cached, nil
 }
 
-func (*captureIdempotencyRepo) CompleteIdempotencyKey(_ context.Context, _ requestcontext.RequestContext, _ string, _ string, _ map[string]any) error {
+func (*captureIdempotencyRepo) CompleteIdempotencyKey(_ context.Context, _ requestcontext.RequestContext, _ string, _ string, _ map[string]any, _ bool) error {
 	return nil
 }
 
-func (*captureIdempotencyRepo) FailIdempotencyKey(_ context.Context, _ requestcontext.RequestContext, _ string, _ string, _ string) error {
+func (*captureIdempotencyRepo) BeginIdempotencyExecution(_ context.Context, _ requestcontext.RequestContext, _, _ string) error {
 	return nil
 }
 

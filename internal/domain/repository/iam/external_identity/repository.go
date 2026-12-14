@@ -16,12 +16,15 @@ type ListFilter struct {
 }
 
 type UpsertInput struct {
-	IdentityProviderID uint64
-	UserID             uint64
-	ExternalSubject    string
-	ExternalEmail      string
-	ExternalName       string
-	LastLoginAt        time.Time
+	CreateOnly                 bool
+	ExpectedExternalIdentityID uint64
+	ExpectedIssuer             string
+	IdentityProviderID         uint64
+	UserID                     uint64
+	ExternalSubject            string
+	ExternalEmail              string
+	ExternalName               string
+	LastLoginAt                time.Time
 }
 
 type Repository interface {
@@ -29,7 +32,7 @@ type Repository interface {
 	GetExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) (externalidentity.ExternalIdentity, error)
 	GetExternalIdentityByProviderSubject(ctx context.Context, rctx requestcontext.RequestContext, identityProviderID uint64, subject string) (externalidentity.ExternalIdentity, error)
 	GetExternalIdentityByProviderUser(ctx context.Context, rctx requestcontext.RequestContext, identityProviderID, userID uint64) (externalidentity.ExternalIdentity, error)
-	RebindExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID uint64) (externalidentity.ExternalIdentity, error)
-	DeleteExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) error
+	RebindExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID, expectedUserID uint64) (externalidentity.ExternalIdentity, error)
+	DeleteExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, expectedUserID uint64) error
 	UpsertExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, in UpsertInput) (externalidentity.ExternalIdentity, error)
 }

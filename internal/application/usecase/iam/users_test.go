@@ -157,14 +157,14 @@ func TestUsers_UpdateOwnPassword_DoesNotRequireManageableRole(t *testing.T) {
 		ActivityLogs: logs,
 	}
 
-	updated, err := uc.UpdateOwnPassword(context.Background(), requestcontext.RequestContext{UserID: 4, RoleID: 4, CondominiumID: 1}, 4, password)
+	updated, err := uc.UpdateOwnPassword(context.Background(), requestcontext.RequestContext{UserID: 4, RoleID: 4, CondominiumID: 1}, 4, 42, password)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if updated.ID != 4 {
 		t.Fatalf("updated.ID=%d", updated.ID)
 	}
-	if capturedPatch.Password == nil || *capturedPatch.Password != password {
+	if capturedPatch.Password == nil || *capturedPatch.Password != password || capturedPatch.PasswordSessionID != 42 {
 		t.Fatalf("password patch was not forwarded")
 	}
 	if capturedPatch.ForcePasswordChange == nil || *capturedPatch.ForcePasswordChange {

@@ -11,6 +11,7 @@ type PeriodRecordingRequest struct {
 	EndTime         time.Time
 	ReleaseAt       time.Time
 	Status          string
+	MediaState      string
 	StatusMessage   string
 	ReplaySessionID uint64
 }

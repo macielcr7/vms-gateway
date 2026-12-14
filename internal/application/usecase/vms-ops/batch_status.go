@@ -22,7 +22,7 @@ func (u Usecase) writeRecordingStatus(ctx context.Context, rctx requestcontext.R
 	writeCtx, cancel := u.statusWriteContext(ctx)
 	defer cancel()
 	err := retryStatusWrite(writeCtx, func() error {
-		return u.Recordings.UpdateRecordingStatus(writeCtx, rctx, id, status, message, "")
+		return u.Recordings.UpdateRecordingStatus(writeCtx, rctx, id, status, message, "", nil)
 	})
 	if err != nil {
 		slog.Error("recording status update failed", "recording_id", id, "target_status", status, "error", err)

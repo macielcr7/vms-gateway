@@ -40,8 +40,8 @@ func (s identityProviderRepoSpy) UpsertIdentityProvider(ctx context.Context, rct
 
 type externalIdentityRepoSpy struct {
 	getFn    func(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) (externalidentityentity.ExternalIdentity, error)
-	rebindFn func(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID uint64) (externalidentityentity.ExternalIdentity, error)
-	deleteFn func(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) error
+	rebindFn func(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID, expectedUserID uint64) (externalidentityentity.ExternalIdentity, error)
+	deleteFn func(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, expectedUserID uint64) error
 }
 
 func (s externalIdentityRepoSpy) ListExternalIdentities(context.Context, requestcontext.RequestContext, pagination.Pagination, externalidentityrepo.ListFilter) ([]externalidentityentity.ExternalIdentity, pagination.Meta, error) {
@@ -63,16 +63,16 @@ func (s externalIdentityRepoSpy) GetExternalIdentityByProviderUser(context.Conte
 	return externalidentityentity.ExternalIdentity{}, interfaces.ErrNotFound
 }
 
-func (s externalIdentityRepoSpy) RebindExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID uint64) (externalidentityentity.ExternalIdentity, error) {
+func (s externalIdentityRepoSpy) RebindExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, userID, expectedUserID uint64) (externalidentityentity.ExternalIdentity, error) {
 	if s.rebindFn != nil {
-		return s.rebindFn(ctx, rctx, externalIdentityID, userID)
+		return s.rebindFn(ctx, rctx, externalIdentityID, userID, expectedUserID)
 	}
 	return externalidentityentity.ExternalIdentity{}, nil
 }
 
-func (s externalIdentityRepoSpy) DeleteExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID uint64) error {
+func (s externalIdentityRepoSpy) DeleteExternalIdentity(ctx context.Context, rctx requestcontext.RequestContext, externalIdentityID, expectedUserID uint64) error {
 	if s.deleteFn != nil {
-		return s.deleteFn(ctx, rctx, externalIdentityID)
+		return s.deleteFn(ctx, rctx, externalIdentityID, expectedUserID)
 	}
 	return nil
 }
@@ -128,7 +128,10 @@ func TestSSO_UpsertIdentityProvider_AuditsCreate(t *testing.T) {
 		ActivityLogs: logs,
 	}
 
+	secret := "test-only"
 	_, err := uc.UpsertIdentityProvider(context.Background(), requestcontext.RequestContext{UserID: 7}, identityproviderrepo.UpsertInput{
+		CreateOnly: true, ClientID: "app", ClientSecret: &secret, Type: "oidc",
+		IssuerURL: "https://issuer.example.org", RedirectURL: "https://admin.example.org/v1/auth/sso/azure-ad/callback",
 		ProviderKey: "azure-ad",
 		Name:        "Azure AD",
 		Status:      iamstatus.EntityStatusActive,
@@ -156,6 +159,12 @@ func TestSSO_DeleteExternalIdentity_AuditsAction(t *testing.T) {
 					ExternalEmail:   "operator@example.com",
 					ExternalSubject: "sub-1",
 				}, nil
+			},
+			deleteFn: func(_ context.Context, _ requestcontext.RequestContext, externalIdentityID, expectedUserID uint64) error {
+				if externalIdentityID != 8 || expectedUserID != 11 {
+					t.Fatalf("delete should compare the authorized owner, got binding %d and owner %d", externalIdentityID, expectedUserID)
+				}
+				return nil
 			},
 		},
 		Users: ssoUserRepoSpy{getFn: func(_ context.Context, _ requestcontext.RequestContext, userID uint64) (userentity.User, error) {
@@ -191,7 +200,10 @@ func TestSSO_RebindExternalIdentity_AuditsAction(t *testing.T) {
 					ExternalSubject:    "sub-2",
 				}, nil
 			},
-			rebindFn: func(_ context.Context, _ requestcontext.RequestContext, externalIdentityID, userID uint64) (externalidentityentity.ExternalIdentity, error) {
+			rebindFn: func(_ context.Context, _ requestcontext.RequestContext, externalIdentityID, userID, expectedUserID uint64) (externalidentityentity.ExternalIdentity, error) {
+				if externalIdentityID != 8 || userID != 12 || expectedUserID != 10 {
+					t.Fatalf("rebind should compare the authorized owner, got binding %d, destination %d and owner %d", externalIdentityID, userID, expectedUserID)
+				}
 				return externalidentityentity.ExternalIdentity{
 					ID:              externalIdentityID,
 					ProviderKey:     "okta",

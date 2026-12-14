@@ -9,7 +9,8 @@ type Pagination struct {
 }
 
 type Meta struct {
-	Page    uint32
-	PerPage uint32
-	Total   uint64
+	Page        uint32
+	PerPage     uint32
+	Total       uint64
+	UniqueUsers uint64
 }
