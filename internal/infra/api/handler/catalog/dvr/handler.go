@@ -430,6 +430,7 @@ func (h Handler) PatchV1DatabaseDvrsId(c *gin.Context, id int64) {
 				FirmwareVersion: firmwareVersionPtr,
 				SerialNumber:    serialNumberPtr,
 			}
+			patch.ClearCondominium = req.ClearCondominium != nil && *req.ClearCondominium
 			if req.CondominiumId != nil {
 				if httpErr := shared.ValidateStruct(struct {
 					CondominiumID int64 `json:"condominium_id" valid:"required~must be greater than 0,positive"`

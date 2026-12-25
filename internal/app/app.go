@@ -11,6 +11,8 @@ import (
 	"time"
 
 	appinterfaces "github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
+	"github.com/macielcr7/vms-gateway/internal/application/service/system/videoperformance"
+	"github.com/macielcr7/vms-gateway/internal/application/service/system/videoreception"
 	authuc "github.com/macielcr7/vms-gateway/internal/application/usecase/auth"
 	cataloguc "github.com/macielcr7/vms-gateway/internal/application/usecase/catalog"
 	iamuc "github.com/macielcr7/vms-gateway/internal/application/usecase/iam"
@@ -46,6 +48,7 @@ import (
 	systemconfiggrpcdb "github.com/macielcr7/vms-gateway/internal/infra/repository/system/config/grpcdb"
 	systemdevicehealthsnapshotgrpcdb "github.com/macielcr7/vms-gateway/internal/infra/repository/system/device_health_snapshot/grpcdb"
 	systemexternaleventgrpcdb "github.com/macielcr7/vms-gateway/internal/infra/repository/system/external_event/grpcdb"
+	receptiongrpcdb "github.com/macielcr7/vms-gateway/internal/infra/repository/system/video_reception/grpcdb"
 	systemwebhookgrpcdb "github.com/macielcr7/vms-gateway/internal/infra/repository/system/webhook/grpcdb"
 	bulkoperationjobgrpcdb "github.com/macielcr7/vms-gateway/internal/infra/repository/vms/bulk_operation_job/grpcdb"
 	cameragroupgrpcdb "github.com/macielcr7/vms-gateway/internal/infra/repository/vms/camera_group/grpcdb"
@@ -64,6 +67,8 @@ import (
 	"github.com/macielcr7/vms-gateway/internal/infra/service/shared/rbac"
 	ssooidc "github.com/macielcr7/vms-gateway/internal/infra/service/shared/ssooidc"
 	systemconfig "github.com/macielcr7/vms-gateway/internal/infra/service/shared/systemconfig"
+	"github.com/macielcr7/vms-gateway/internal/infra/service/system/enginemetrics"
+	"github.com/macielcr7/vms-gateway/internal/infra/service/system/go2rtcmetrics"
 	s3playback "github.com/macielcr7/vms-gateway/internal/infra/storage/s3"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
@@ -362,7 +367,33 @@ func Run(ctx context.Context, cfg config.Config) error {
 	var router http.Handler
 	switch strings.ToLower(strings.TrimSpace(cfg.HTTPStack)) {
 	case "", "gin":
+		var performance func() videoperformance.Snapshot
+		// A load-balanced set of engines cannot share one cumulative series.
+		mode := strings.ToLower(strings.TrimSpace(cfg.EngineRoutingMode))
+		if cfg.EngineMetricsBaseURL != "" && (mode == "" || mode == "single") {
+			client, err := enginemetrics.New(cfg.EngineMetricsBaseURL)
+			if err != nil {
+				return fmt.Errorf("invalid ENGINE_METRICS_BASE_URL: %w", err)
+			}
+			monitor := videoperformance.New(client)
+			workers.Go(func() { monitor.Run(serviceCtx) })
+			performance = monitor.Snapshot
+		}
+		var playback func() videoperformance.Playback
+		if (mode == "" || mode == "single") && strings.TrimSpace(cfg.Go2rtcProxyTargetURL) != "" {
+			client, err := go2rtcmetrics.New(cfg.Go2rtcProxyTargetURL)
+			if err != nil {
+				slog.Warn("playback collection disabled: invalid go2rtc target")
+			} else {
+				monitor := videoperformance.NewPlayback(client)
+				workers.Go(func() { monitor.Run(serviceCtx) })
+				playback = monitor.Snapshot
+			}
+		}
 		deps := apishared.Dependencies{
+			VideoPlayback:                 playback,
+			VideoPerformance:              performance,
+			VideoReception:                videoreception.Service{Repo: receptiongrpcdb.New(dbDial.Client)},
 			AuthUC:                        authUC,
 			CatalogUC:                     catalogUC,
 			IamUC:                         iamUC,

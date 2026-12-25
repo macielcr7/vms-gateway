@@ -351,6 +351,13 @@ const (
 	EvidenceArtifactStatusProcessing EvidenceArtifactStatus = "processing"
 )
 
+// Defines values for LiveCameraPlaybackStatus.
+const (
+	LiveCameraPlaybackStatusPartial     LiveCameraPlaybackStatus = "partial"
+	LiveCameraPlaybackStatusReady       LiveCameraPlaybackStatus = "ready"
+	LiveCameraPlaybackStatusUnavailable LiveCameraPlaybackStatus = "unavailable"
+)
+
 // Defines values for LiveStreamSessionEffectiveStreamType.
 const (
 	LiveStreamSessionEffectiveStreamTypeMain LiveStreamSessionEffectiveStreamType = "main"
@@ -519,8 +526,8 @@ const (
 
 // Defines values for RecordingScheduleRunOutcome.
 const (
-	Skipped RecordingScheduleRunOutcome = "skipped"
-	Started RecordingScheduleRunOutcome = "started"
+	RecordingScheduleRunOutcomeSkipped RecordingScheduleRunOutcome = "skipped"
+	RecordingScheduleRunOutcomeStarted RecordingScheduleRunOutcome = "started"
 )
 
 // Defines values for RecordingScheduleUpsertRequestStatus.
@@ -789,6 +796,28 @@ const (
 	UserUpdateRequestStatusInactive UserUpdateRequestStatus = "inactive"
 )
 
+// Defines values for VideoPerformanceStatus.
+const (
+	VideoPerformanceStatusDisabled    VideoPerformanceStatus = "disabled"
+	VideoPerformanceStatusReady       VideoPerformanceStatus = "ready"
+	VideoPerformanceStatusScoped      VideoPerformanceStatus = "scoped"
+	VideoPerformanceStatusUnavailable VideoPerformanceStatus = "unavailable"
+)
+
+// Defines values for VideoPlaybackSource.
+const (
+	Go2rtc VideoPlaybackSource = "go2rtc"
+)
+
+// Defines values for VideoPlaybackStatus.
+const (
+	VideoPlaybackStatusDisabled    VideoPlaybackStatus = "disabled"
+	VideoPlaybackStatusPartial     VideoPlaybackStatus = "partial"
+	VideoPlaybackStatusReady       VideoPlaybackStatus = "ready"
+	VideoPlaybackStatusScoped      VideoPlaybackStatus = "scoped"
+	VideoPlaybackStatusUnavailable VideoPlaybackStatus = "unavailable"
+)
+
 // Defines values for VideoQualityMode.
 const (
 	VideoQualityModeMjpeg VideoQualityMode = "mjpeg"
@@ -797,8 +826,8 @@ const (
 
 // Defines values for VideoQualityProfile.
 const (
-	Main VideoQualityProfile = "main"
-	Sub  VideoQualityProfile = "sub"
+	VideoQualityProfileMain VideoQualityProfile = "main"
+	VideoQualityProfileSub  VideoQualityProfile = "sub"
 )
 
 // Defines values for VideoQualityState.
@@ -806,6 +835,18 @@ const (
 	Frozen  VideoQualityState = "frozen"
 	NoVideo VideoQualityState = "no_video"
 	Ok      VideoQualityState = "ok"
+)
+
+// Defines values for VideoReceptionHourProfile.
+const (
+	VideoReceptionHourProfileMain VideoReceptionHourProfile = "main"
+	VideoReceptionHourProfileSub  VideoReceptionHourProfile = "sub"
+)
+
+// Defines values for VideoReceptionSampleProfile.
+const (
+	Main VideoReceptionSampleProfile = "main"
+	Sub  VideoReceptionSampleProfile = "sub"
 )
 
 // Defines values for OrderParam.
@@ -940,6 +981,13 @@ const (
 const (
 	GetV1SystemSsoExternalIdentitiesParamsOrderAsc  GetV1SystemSsoExternalIdentitiesParamsOrder = "asc"
 	GetV1SystemSsoExternalIdentitiesParamsOrderDesc GetV1SystemSsoExternalIdentitiesParamsOrder = "desc"
+)
+
+// Defines values for GetV1SystemVideoReceptionParamsDays.
+const (
+	N1  GetV1SystemVideoReceptionParamsDays = 1
+	N30 GetV1SystemVideoReceptionParamsDays = 30
+	N7  GetV1SystemVideoReceptionParamsDays = 7
 )
 
 // Defines values for GetV1VmsBulkOperationJobsParamsOrder.
@@ -1957,10 +2005,12 @@ type DvrSyncSuggestedDvrPatch struct {
 
 // DvrUpdateRequest defines model for DvrUpdateRequest.
 type DvrUpdateRequest struct {
-	CondominiumId   *int64  `json:"condominium_id,omitempty"`
-	Description     *string `json:"description,omitempty"`
-	FirmwareVersion *string `json:"firmware_version,omitempty"`
-	IpAddress       *string `json:"ip_address,omitempty"`
+	// ClearCondominium Remove explicitamente o vínculo de um DVR sem histórico. Incompatível com condominium_id. Omitir ambos mantém o vínculo atual.
+	ClearCondominium *bool   `json:"clear_condominium,omitempty"`
+	CondominiumId    *int64  `json:"condominium_id,omitempty"`
+	Description      *string `json:"description,omitempty"`
+	FirmwareVersion  *string `json:"firmware_version,omitempty"`
+	IpAddress        *string `json:"ip_address,omitempty"`
 
 	// Manufacturer Canonical DVR manufacturer. `dahua` also covers Intelbras devices.
 	Manufacturer *DvrUpdateRequestManufacturer `json:"manufacturer,omitempty"`
@@ -2071,12 +2121,29 @@ type HeartbeatStreamSessionRequest struct {
 	StreamId  *string `json:"stream_id,omitempty"`
 }
 
+// LiveCameraPlayback Conexões observadas na câmera inteira, incluindo outros players. Dados parciais só informam um limite inferior positivo.
+type LiveCameraPlayback struct {
+	Connections *uint64                  `json:"connections,omitempty"`
+	ObservedAt  *time.Time               `json:"observed_at,omitempty"`
+	Status      LiveCameraPlaybackStatus `json:"status"`
+
+	// WithoutViewersSince Primeira leitura consecutiva completa sem conexões de reprodução da câmera.
+	WithoutViewersSince *time.Time `json:"without_viewers_since,omitempty"`
+}
+
+// LiveCameraPlaybackStatus defines model for LiveCameraPlayback.Status.
+type LiveCameraPlaybackStatus string
+
 // LiveStreamSession defines model for LiveStreamSession.
 type LiveStreamSession struct {
 	CameraId            int64                                 `json:"camera_id"`
+	CreatedAt           *time.Time                            `json:"created_at,omitempty"`
 	DvrId               int64                                 `json:"dvr_id"`
 	EffectiveStreamType *LiveStreamSessionEffectiveStreamType `json:"effective_stream_type,omitempty"`
 	ExpiresAt           time.Time                             `json:"expires_at"`
+
+	// Playback Conexões observadas na câmera inteira, incluindo outros players. Dados parciais só informam um limite inferior positivo.
+	Playback            *LiveCameraPlayback                   `json:"playback,omitempty"`
 	PlayerKind          *LiveStreamSessionPlayerKind          `json:"player_kind,omitempty"`
 	PlayerUrl           *string                               `json:"player_url,omitempty"`
 	RequestedStreamType *LiveStreamSessionRequestedStreamType `json:"requested_stream_type,omitempty"`
@@ -3657,6 +3724,67 @@ type UserUpdateRequest struct {
 // UserUpdateRequestStatus defines model for UserUpdateRequest.Status.
 type UserUpdateRequestStatus string
 
+// VideoPerformance defines model for VideoPerformance.
+type VideoPerformance struct {
+	// Playback Aggregate playback connections at the configured source, not distinct people. Restricted accounts never receive global counts.
+	Playback *VideoPlayback `json:"playback,omitempty"`
+
+	// Samples Chronological Engine measurements for up to 15 minutes. Totals are cumulative since Engine startup.
+	Samples []VideoPerformanceSample `json:"samples"`
+
+	// Status Ready indicates recent Engine data. Unavailable can retain the last samples. Scoped accounts cannot see process-wide data.
+	Status VideoPerformanceStatus `json:"status"`
+}
+
+// VideoPerformanceStatus Ready indicates recent Engine data. Unavailable can retain the last samples. Scoped accounts cannot see process-wide data.
+type VideoPerformanceStatus string
+
+// VideoPerformanceResponse defines model for VideoPerformanceResponse.
+type VideoPerformanceResponse struct {
+	Data VideoPerformance `json:"data"`
+}
+
+// VideoPerformanceSample defines model for VideoPerformanceSample.
+type VideoPerformanceSample struct {
+	AwaitingFirstSample uint64    `json:"awaiting_first_sample"`
+	BatchedWritesTotal  uint64    `json:"batched_writes_total"`
+	BufferBytes         uint64    `json:"buffer_bytes"`
+	DropsTotal          uint64    `json:"drops_total"`
+	LiveStreams         uint64    `json:"live_streams"`
+	ObservedAt          time.Time `json:"observed_at"`
+
+	// PreconfigDropsTotal Unidades descartadas antes da configuração do fluxo.
+	PreconfigDropsTotal uint64 `json:"preconfig_drops_total"`
+
+	// QualityFailuresTotal Falhas ao publicar medições de vídeo.
+	QualityFailuresTotal uint64 `json:"quality_failures_total"`
+
+	// SendFailuresTotal Unidades descartadas por falha no envio.
+	SendFailuresTotal       uint64  `json:"send_failures_total"`
+	TrimEnabled             bool    `json:"trim_enabled"`
+	TrimLastDurationSeconds float64 `json:"trim_last_duration_seconds"`
+	TrimReleasedTotal       uint64  `json:"trim_released_total"`
+	TrimUnchangedTotal      uint64  `json:"trim_unchanged_total"`
+	TrimUnsupportedTotal    uint64  `json:"trim_unsupported_total"`
+	UptimeSeconds           float64 `json:"uptime_seconds"`
+}
+
+// VideoPlayback Aggregate playback connections at the configured source, not distinct people. Restricted accounts never receive global counts.
+type VideoPlayback struct {
+	Connections *uint64              `json:"connections,omitempty"`
+	ObservedAt  *time.Time           `json:"observed_at,omitempty"`
+	Source      *VideoPlaybackSource `json:"source,omitempty"`
+
+	// Status Partial indicates a lower bound when some players cannot be classified.
+	Status VideoPlaybackStatus `json:"status"`
+}
+
+// VideoPlaybackSource defines model for VideoPlayback.Source.
+type VideoPlaybackSource string
+
+// VideoPlaybackStatus Partial indicates a lower bound when some players cannot be classified.
+type VideoPlaybackStatus string
+
 // VideoQuality defines model for VideoQuality.
 type VideoQuality struct {
 	BitrateKbps int64 `json:"bitrate_kbps"`
@@ -3679,6 +3807,54 @@ type VideoQualityProfile string
 
 // VideoQualityState defines model for VideoQuality.State.
 type VideoQualityState string
+
+// VideoReceptionBatch defines model for VideoReceptionBatch.
+type VideoReceptionBatch struct {
+	Items []VideoReceptionSample `json:"items"`
+}
+
+// VideoReceptionHistoryResponse defines model for VideoReceptionHistoryResponse.
+type VideoReceptionHistoryResponse struct {
+	Data struct {
+		AlertOpen bool                 `json:"alert_open"`
+		Items     []VideoReceptionHour `json:"items"`
+	} `json:"data"`
+}
+
+// VideoReceptionHour defines model for VideoReceptionHour.
+type VideoReceptionHour struct {
+	HourStart      time.Time                 `json:"hour_start"`
+	LastObservedAt time.Time                 `json:"last_observed_at"`
+	LossWindows    uint64                    `json:"loss_windows"`
+	Lost           uint64                    `json:"lost"`
+	Profile        VideoReceptionHourProfile `json:"profile"`
+	Received       uint64                    `json:"received"`
+	Windows        uint64                    `json:"windows"`
+}
+
+// VideoReceptionHourProfile defines model for VideoReceptionHour.Profile.
+type VideoReceptionHourProfile string
+
+// VideoReceptionResponse defines model for VideoReceptionResponse.
+type VideoReceptionResponse struct {
+	Data struct {
+		Accepted uint32 `json:"accepted"`
+	} `json:"data"`
+}
+
+// VideoReceptionSample defines model for VideoReceptionSample.
+type VideoReceptionSample struct {
+	CameraId   int64                       `json:"camera_id"`
+	DurationMs uint32                      `json:"duration_ms"`
+	Lost       uint32                      `json:"lost"`
+	ObservedAt time.Time                   `json:"observed_at"`
+	Profile    VideoReceptionSampleProfile `json:"profile"`
+	Received   uint32                      `json:"received"`
+	SessionId  int64                       `json:"session_id"`
+}
+
+// VideoReceptionSampleProfile defines model for VideoReceptionSample.Profile.
+type VideoReceptionSampleProfile string
 
 // OrderParam defines model for OrderParam.
 type OrderParam string
@@ -3992,6 +4168,15 @@ type GetV1SystemStorageIncidentsParams struct {
 	IncidentId      *int64 `form:"incident_id,omitempty" json:"incident_id,omitempty"`
 	IncludeResolved *bool  `form:"include_resolved,omitempty" json:"include_resolved,omitempty"`
 }
+
+// GetV1SystemVideoReceptionParams defines parameters for GetV1SystemVideoReception.
+type GetV1SystemVideoReceptionParams struct {
+	CameraId int64                               `form:"camera_id" json:"camera_id"`
+	Days     GetV1SystemVideoReceptionParamsDays `form:"days" json:"days"`
+}
+
+// GetV1SystemVideoReceptionParamsDays defines parameters for GetV1SystemVideoReception.
+type GetV1SystemVideoReceptionParamsDays int
 
 // GetV1SystemWebhooksParams defines parameters for GetV1SystemWebhooks.
 type GetV1SystemWebhooksParams struct {
@@ -4352,6 +4537,9 @@ type PatchV1SystemSsoIdentityProvidersProviderKeyJSONRequestBody = SystemSsoIden
 
 // PatchV1SystemStorageIncidentsIncidentIdJSONRequestBody defines body for PatchV1SystemStorageIncidentsIncidentId for application/json ContentType.
 type PatchV1SystemStorageIncidentsIncidentIdJSONRequestBody = StorageIncidentUpdate
+
+// PostV1SystemVideoReceptionJSONRequestBody defines body for PostV1SystemVideoReception for application/json ContentType.
+type PostV1SystemVideoReceptionJSONRequestBody = VideoReceptionBatch
 
 // PostV1SystemWebhooksJSONRequestBody defines body for PostV1SystemWebhooks for application/json ContentType.
 type PostV1SystemWebhooksJSONRequestBody = SystemWebhookEndpointUpsertRequest
@@ -4736,6 +4924,15 @@ type ServerInterface interface {
 	// Update an incident using its current revision
 	// (PATCH /v1/system/storage-incidents/{incident_id})
 	PatchV1SystemStorageIncidentsIncidentId(c *gin.Context, incidentId int64)
+	// Get recent video performance for the configured Engine
+	// (GET /v1/system/video-performance)
+	GetV1SystemVideoPerformance(c *gin.Context)
+	// Get hourly WebRTC receiver totals by profile for a camera
+	// (GET /v1/system/video-reception)
+	GetV1SystemVideoReception(c *gin.Context, params GetV1SystemVideoReceptionParams)
+	// Report recent WebRTC receiver windows for the signed-in user's live sessions
+	// (POST /v1/system/video-reception)
+	PostV1SystemVideoReception(c *gin.Context)
 	// List managed webhook endpoints
 	// (GET /v1/system/webhooks)
 	GetV1SystemWebhooks(c *gin.Context, params GetV1SystemWebhooksParams)
@@ -8016,6 +8213,92 @@ func (siw *ServerInterfaceWrapper) PatchV1SystemStorageIncidentsIncidentId(c *gi
 	siw.Handler.PatchV1SystemStorageIncidentsIncidentId(c, incidentId)
 }
 
+// GetV1SystemVideoPerformance operation middleware
+func (siw *ServerInterfaceWrapper) GetV1SystemVideoPerformance(c *gin.Context) {
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetV1SystemVideoPerformance(c)
+}
+
+// GetV1SystemVideoReception operation middleware
+func (siw *ServerInterfaceWrapper) GetV1SystemVideoReception(c *gin.Context) {
+
+	var err error
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetV1SystemVideoReceptionParams
+
+	// ------------- Required query parameter "camera_id" -------------
+
+	if paramValue := c.Query("camera_id"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Query argument camera_id is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "camera_id", c.Request.URL.Query(), &params.CameraId)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter camera_id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "days" -------------
+
+	if paramValue := c.Query("days"); paramValue != "" {
+
+	} else {
+		siw.ErrorHandler(c, fmt.Errorf("Query argument days is required, but not found"), http.StatusBadRequest)
+		return
+	}
+
+	err = runtime.BindQueryParameter("form", true, true, "days", c.Request.URL.Query(), &params.Days)
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter days: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetV1SystemVideoReception(c, params)
+}
+
+// PostV1SystemVideoReception operation middleware
+func (siw *ServerInterfaceWrapper) PostV1SystemVideoReception(c *gin.Context) {
+
+	c.Set(CookieAuthScopes, []string{})
+
+	c.Set(BearerAuthScopes, []string{})
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.PostV1SystemVideoReception(c)
+}
+
 // GetV1SystemWebhooks operation middleware
 func (siw *ServerInterfaceWrapper) GetV1SystemWebhooks(c *gin.Context) {
 
@@ -11045,6 +11328,9 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/v1/system/sso/identity-providers/:provider_key/test", wrapper.PostV1SystemSsoIdentityProvidersProviderKeyTest)
 	router.GET(options.BaseURL+"/v1/system/storage-incidents", wrapper.GetV1SystemStorageIncidents)
 	router.PATCH(options.BaseURL+"/v1/system/storage-incidents/:incident_id", wrapper.PatchV1SystemStorageIncidentsIncidentId)
+	router.GET(options.BaseURL+"/v1/system/video-performance", wrapper.GetV1SystemVideoPerformance)
+	router.GET(options.BaseURL+"/v1/system/video-reception", wrapper.GetV1SystemVideoReception)
+	router.POST(options.BaseURL+"/v1/system/video-reception", wrapper.PostV1SystemVideoReception)
 	router.GET(options.BaseURL+"/v1/system/webhooks", wrapper.GetV1SystemWebhooks)
 	router.POST(options.BaseURL+"/v1/system/webhooks", wrapper.PostV1SystemWebhooks)
 	router.GET(options.BaseURL+"/v1/system/webhooks/deliveries", wrapper.GetV1SystemWebhooksDeliveries)

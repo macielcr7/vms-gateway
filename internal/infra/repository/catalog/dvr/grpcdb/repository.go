@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	"github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/dvr"
 	requestcontext "github.com/macielcr7/vms-gateway/internal/domain/entity/common/request_context"
 	domainpagination "github.com/macielcr7/vms-gateway/internal/domain/repository/shared/pagination"
 	grpcdbshared "github.com/macielcr7/vms-gateway/internal/infra/repository/shared/grpcdb"
 	catalogpb "github.com/macielcr7/vms-proto-go/gen/database/catalog"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type Repository struct {
@@ -125,6 +128,7 @@ func (r *Repository) UpdateDvr(ctx context.Context, rctx requestcontext.RequestC
 	req.Name = patch.Name
 	req.Description = patch.Description
 	req.CondominiumId = patch.CondominiumID
+	req.ClearCondominium = patch.ClearCondominium
 	req.IpAddress = patch.IPAddress
 	req.Port = patch.Port
 	req.Username = patch.Username
@@ -141,10 +145,18 @@ func (r *Repository) UpdateDvr(ctx context.Context, rctx requestcontext.RequestC
 
 	resp, err := r.client.Catalog.UpdateDvr(ctx, req)
 	if err != nil {
+		if st, ok := status.FromError(err); ok && st.Code() == codes.FailedPrecondition && st.Message() == "dvr_condominium_in_use" {
+			return dvr.Dvr{}, interfaces.ErrDvrCondominiumInUse
+		}
 		return dvr.Dvr{}, grpcdbshared.MapGRPCError(err)
 	}
 	if resp.GetDvr() == nil {
 		return dvr.Dvr{}, fmt.Errorf("missing dvr in response")
+	}
+	// Older Database releases accepted the patch without applying the association.
+	if (patch.ClearCondominium && resp.Dvr.CondominiumId != 0) ||
+		(patch.CondominiumID != nil && resp.Dvr.CondominiumId != *patch.CondominiumID) {
+		return dvr.Dvr{}, interfaces.ErrDvrCondominiumInUse
 	}
 	return r.GetDvr(ctx, rctx, resp.Dvr.Id)
 }

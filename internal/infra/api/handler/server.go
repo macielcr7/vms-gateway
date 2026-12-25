@@ -267,6 +267,17 @@ func (s *Server) GetV1SystemAuthActivityExport(c *gin.Context, params openapi.Ge
 func (s *Server) GetV1SystemDashboardSummary(c *gin.Context) {
 	s.systemDashboard.GetV1SystemDashboardSummary(c)
 }
+func (s *Server) GetV1SystemVideoReception(c *gin.Context, params openapi.GetV1SystemVideoReceptionParams) {
+	s.systemDashboard.GetV1SystemVideoReception(c, params)
+}
+
+func (s *Server) PostV1SystemVideoReception(c *gin.Context) {
+	s.systemDashboard.PostV1SystemVideoReception(c)
+}
+
+func (s *Server) GetV1SystemVideoPerformance(c *gin.Context) {
+	s.systemDashboard.GetV1SystemVideoPerformance(c)
+}
 func (s *Server) GetV1SystemFleetAttention(c *gin.Context, params openapi.GetV1SystemFleetAttentionParams) {
 	s.systemDashboard.GetV1SystemFleetAttention(c, params)
 }

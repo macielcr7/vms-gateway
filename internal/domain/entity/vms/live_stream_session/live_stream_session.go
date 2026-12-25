@@ -16,6 +16,7 @@ type LiveStreamSession struct {
 	EffectiveStreamType camera.StreamType
 	StreamSwitchReason  string
 	StreamSwitchedAt    time.Time
+	CreatedAt           time.Time
 	ExpiresAt           time.Time
 }
 

@@ -32,6 +32,8 @@ func MapError(err error) *HTTPError {
 		return &HTTPError{Status: http.StatusConflict, Code: "conflict", Message: "already exists"}
 	case errors.Is(err, interfaces.ErrConflict):
 		return &HTTPError{Status: http.StatusConflict, Code: "conflict", Message: "conflict"}
+	case errors.Is(err, interfaces.ErrDvrCondominiumInUse):
+		return &HTTPError{Status: http.StatusConflict, Code: "dvr_condominium_in_use", Message: "DVR condominium change blocked"}
 	case errors.Is(err, interfaces.ErrUnauthorized):
 		return &HTTPError{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "unauthorized"}
 	case errors.Is(err, interfaces.ErrForbidden):

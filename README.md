@@ -4,6 +4,15 @@ Gateway REST do VMS. O serviço autentica sessões, aplica RBAC, limites de taxa
 
 O Gateway não contém o Database nem o Engine. O Compose incluído inicia MySQL, migrações, Database e RabbitMQ; o Engine precisa estar disponível separadamente para as operações que dependem dele. A conversão de mídia pode ser iniciada com o perfil opcional `convert`.
 
+## Atualização para v0.4.0
+
+Aplique as migrações do Database até a versão 100 e instale o Database v0.4.0 antes de atualizar o Gateway. Esta versão usa o módulo público `github.com/macielcr7/vms-proto-go v0.4.0`. O perfil opcional `convert` permanece na versão v0.3.0.
+
+- A consulta `GET /v1/system/video-performance` usa `dashboard.read`. Para uma instalação com um único Engine, configure a origem interna `ENGINE_METRICS_BASE_URL` em `.env.runtime` e aponte `GO2RTC_PROXY_TARGET_URL` para o go2rtc usado pelos players. Esses serviços são externos ao Compose incluído.
+- A listagem `GET /v1/vms/streams?only_active=true` informa a reprodução da câmera dentro do escopo de `live.manage`. Várias sessões da mesma câmera podem compartilhar a mesma contagem de conexões.
+- Em `/v1/system/video-reception`, o envio das medições WebRTC exige `live.manage` e a consulta do histórico por câmera exige `alerts.read`. Veja os limites em [ENVIRONMENT.md](ENVIRONMENT.md#desempenho-e-recepção-de-vídeo).
+- Ao editar um DVR, envie `condominium_id` para atribuir o vínculo ou `clear_condominium: true` para removê-lo. Omitir ambos preserva o vínculo. A resposta HTTP 409 com `dvr_condominium_in_use` indica que o equipamento possui dados vinculados que impedem a transferência.
+
 ## Atualização para v0.3.0
 
 Instale primeiro o Database v0.3.0 com as migrações aplicadas. As verificações de acesso e a consulta de cobertura usam os novos contratos. A rota de cobertura aceita até 500 observações por página. Mantenha os filtros ao seguir o cursor e descarte totais parciais em caso de truncamento.
