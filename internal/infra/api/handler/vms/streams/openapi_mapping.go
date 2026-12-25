@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
+	"github.com/macielcr7/vms-gateway/internal/application/service/system/videoperformance"
 	vmsops "github.com/macielcr7/vms-gateway/internal/application/usecase/vms-ops"
 	livestreamsessionentity "github.com/macielcr7/vms-gateway/internal/domain/entity/vms/live_stream_session"
 	"github.com/macielcr7/vms-gateway/internal/infra/api/middleware"
@@ -73,12 +74,47 @@ func (h Handler) withLiveStartPlayerURLs(r *http.Request, dvrID uint64, body any
 	return out, nil
 }
 
+func mapCameraPlayback(sample videoperformance.Playback, session livestreamsessionentity.LiveStreamSession) *openapi.LiveCameraPlayback {
+	out := &openapi.LiveCameraPlayback{Status: openapi.LiveCameraPlaybackStatusUnavailable}
+	if !sample.Available || sample.ObservedAt.IsZero() || session.CreatedAt.IsZero() ||
+		sample.ObservedAt.Before(session.CreatedAt) || !sample.ObservedAt.Before(session.ExpiresAt) ||
+		sample.ObservedAt.Before(session.StreamSwitchedAt) {
+		return out
+	}
+	// Count only the canonical go2rtc route for this authorized pair. Never
+	// use a stream ID supplied by a client to look up another camera.
+	if session.StreamID != "" && session.StreamID != "camera-"+strconv.FormatUint(session.DvrID, 10)+"-"+strconv.FormatUint(session.CameraID, 10) {
+		return out
+	}
+	camera := sample.Camera(session.DvrID, session.CameraID)
+	if !camera.Available {
+		return out
+	}
+	out.Status = openapi.LiveCameraPlaybackStatusReady
+	if camera.Partial {
+		out.Status = openapi.LiveCameraPlaybackStatusPartial
+	}
+	out.Connections = &camera.Connections
+	out.ObservedAt = &sample.ObservedAt
+	if !camera.WithoutViewersSince.IsZero() {
+		since := camera.WithoutViewersSince
+		if since.Before(session.CreatedAt) {
+			since = session.CreatedAt.UTC()
+		}
+		out.WithoutViewersSince = &since
+	}
+	return out
+}
+
 func (h Handler) mapOpenAPILiveStreamSession(r *http.Request, in livestreamsessionentity.LiveStreamSession) openapi.LiveStreamSession {
 	out := openapi.LiveStreamSession{
 		CameraId:  int64(in.CameraID),
 		DvrId:     int64(in.DvrID),
 		ExpiresAt: in.ExpiresAt,
 		SessionId: int64(in.ID),
+	}
+	if !in.CreatedAt.IsZero() {
+		out.CreatedAt = &in.CreatedAt
 	}
 	if in.UserID != 0 {
 		userID := int64(in.UserID)

@@ -35,6 +35,7 @@ As opções de conexão e credenciais da stack Compose são descritas no [README
 | `HTTP_BODY_READ_TIMEOUT` | Opcional | `5s` | Prazo de leitura do corpo nessas rotas, em formato de duração Go. |
 | `DATABASE_GRPC_ADDR` | Opcional | `vms-database:50051` | Endereço gRPC do `vms-database`. |
 | `ENGINE_GRPC_ADDR` | Opcional | `vms-engine:50052` | Endereço gRPC base do `vms-engine` no modo `single`. |
+| `ENGINE_METRICS_BASE_URL` | Opcional | vazio | Origem HTTP ou HTTPS de um único Engine. O Gateway acrescenta `/metrics`. Sem valor ou fora do modo `single`, a coleta fica desligada. |
 | `GRPC_DIAL_TIMEOUT_SECONDS` | Opcional | `3` | Timeout de criação de conexões gRPC. |
 | `RABBITMQ_URL` | Opcional no processo; obrigatória no Compose incluído | vazio | URL AMQP para publicadores de conversão e importação e para o worker de importação. |
 | `RABBITMQ_RECONNECT_DELAY` | Opcional | `2s` | Intervalo entre tentativas de reconexão ao RabbitMQ. |
@@ -46,6 +47,28 @@ de importação assíncrona. `/readyz` informa o publisher indisponível nos det
 mas a indisponibilidade do RabbitMQ não altera por si só o status de readiness.
 A publicação de conversão manual é best-effort: uma solicitação pode permanecer
 em `queued` sem mensagem publicada se o broker estiver ausente ou desconectado.
+
+## Desempenho e recepção de vídeo
+
+Com `ENGINE_METRICS_BASE_URL` configurada, cada processo do Gateway lê `/metrics` no início e aguarda 10 segundos após cada tentativa. A origem deve apontar diretamente para um Engine. O cliente não segue redirecionamentos e limita a resposta a 128 KiB e 2 segundos. Uma falha ou leitura com 30 segundos de idade marca a série como indisponível sem criar pontos artificiais.
+
+O endpoint `GET /v1/system/video-performance` serve até 90 pontos dos últimos 15 minutos em memória. Reiniciar o Gateway limpa o histórico. Se o tempo de atividade ou um contador acumulado recuar, a próxima leitura inicia uma nova série. Réplicas do Gateway mantêm séries independentes. Sessões de condomínio recebem `scoped` sem amostras globais.
+
+A resposta inclui `data.playback` com o total de conexões de reprodução na última coleta, sua origem e horário. O contador mede players. Duas abas da mesma pessoa podem gerar duas conexões. Em modo `single`, o Gateway lê `/api/streams` diretamente na origem de `GO2RTC_PROXY_TARGET_URL`, de forma independente do Engine. Não há consulta externa no caminho da requisição do painel. A leitura tem limite de 2 MiB, 2 segundos, 4.096 streams e 8.192 consumidores analisados. O intervalo entre leituras é de 10 segundos. O Gateway mantém em memória apenas identificadores de DVR e câmera, totais, horários e indicadores de classificação. Uma leitura parcial informa um limite inferior. Se a coleta falhar ou estiver defasada em 30 segundos, o número fica indisponível.
+
+Com `ENGINE_LIVE_OUTPUT_MODE=mjpeg`, a contagem também vem do go2rtc. O Engine mede a conexão que alimenta o go2rtc, que pode distribuir a mesma origem a vários players. Os totais globais ficam ocultos para contas de condomínio.
+
+Em `GET /v1/vms/streams?only_active=true`, a permissão `live.manage` permite consultar `items[].playback` nas sessões do escopo autorizado. O Gateway usa a mesma coleta e guarda a contagem por par DVR e câmera. Duas sessões da mesma câmera compartilham a contagem. Evite somar as duas linhas. A listagem com `only_active=false` omite esses dados.
+
+- `ready` informa as conexões em `observed_at`. Com zero conexões, `without_viewers_since` indica o início das leituras consecutivas sem espectadores, limitado à criação da sessão. Uma interrupção de 20 segundos entre leituras reinicia a contagem de tempo.
+- `partial` informa apenas um limite inferior positivo. Uma classificação incompleta sem conexões confirmadas fica `unavailable`.
+- `unavailable` também indica câmera ausente, coleta sem produtor e sem conexões confirmadas, leitura antiga ou anterior à sessão ou à troca de perfil. No modo `kubernetes` a coleta local fica desabilitada.
+
+O diagnóstico mede as conexões de reprodução da câmera inteira. Uma leitura sem espectadores não identifica o motivo da ausência nem encerra sessões.
+
+A recepção WebRTC é consultada em `GET /v1/system/video-reception?camera_id=42&days=7`, com períodos de 1, 7 ou 30 dias. Os totais ficam no Database. Cada período inclui a hora UTC em andamento e as horas anteriores até o limite de 24, 168 ou 720 horas. O histórico soma os navegadores por perfil. Não some percentuais horários para estimar a perda do período.
+
+`POST /v1/system/video-reception` recebe até 64 janelas por lote, no máximo uma por sessão. Cada janela cobre 4 a 20 segundos e 100 a 1.000.000 de pacotes. O relógio pode adiantar até 5 segundos ou atrasar até 45 segundos. O campo `data.accepted` conta as janelas efetivamente salvas. Um reenvio pode retornar zero. Aplique as migrações do Database até a versão 100 para incluir os índices por DVR e atualize o Database antes do Gateway e do Admin.
 
 ## Orçamentos por processo
 

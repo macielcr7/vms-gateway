@@ -59,6 +59,7 @@ type Config struct {
 	LivePlayerFrameAncestors       []string
 	DatabaseGRPCAddr               string
 	EngineGRPCAddr                 string
+	EngineMetricsBaseURL           string
 	RabbitMQURL                    string
 	RabbitMQReconnectDelay         time.Duration
 	EngineRoutingMode              string
@@ -115,7 +116,7 @@ type Config struct {
 	AuthSSOStateCookieName         string
 	AuthSSOStateTTLSeconds         int
 
-	// Rate limiting (MVP). Documentado em `services/vms-gateway/README.md`.
+	// Rate limiting. Consulte ENVIRONMENT.md.
 	RateLimitEnabled       bool
 	RateLimitRpsPublic     int
 	RateLimitBurstPublic   int
@@ -231,6 +232,7 @@ func Load() (Config, error) {
 		LivePlayerFrameAncestors:             envListRaw("LIVE_PLAYER_FRAME_ANCESTORS"),
 		DatabaseGRPCAddr:                     envString("DATABASE_GRPC_ADDR", "vms-database:50051"),
 		EngineGRPCAddr:                       envString("ENGINE_GRPC_ADDR", "vms-engine:50052"),
+		EngineMetricsBaseURL:                 strings.TrimSpace(os.Getenv("ENGINE_METRICS_BASE_URL")),
 		RabbitMQURL:                          envString("RABBITMQ_URL", "amqp://guest:guest@rabbitmq:5672/"),
 		RabbitMQReconnectDelay:               envDuration("RABBITMQ_RECONNECT_DELAY", 2*time.Second),
 		EngineRoutingMode:                    envString("ENGINE_ROUTING_MODE", "single"),

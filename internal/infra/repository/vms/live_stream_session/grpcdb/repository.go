@@ -239,6 +239,7 @@ func mapEntity(item *mediapb.LiveStreamSession) livestreamsessionentity.LiveStre
 		EffectiveStreamType: fromProtoStreamType(item.GetEffectiveStreamType()),
 		StreamSwitchReason:  item.GetStreamSwitchReason(),
 		StreamSwitchedAt:    grpcdbshared.TsToTime(item.GetStreamSwitchedAt()),
+		CreatedAt:           grpcdbshared.TsToTime(item.GetCreatedAt()),
 		ExpiresAt:           grpcdbshared.TsToTime(item.GetExpiresAt()),
 	}
 }

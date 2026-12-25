@@ -1,5 +1,5 @@
 x-database-context: &database-context
-  context: https://github.com/macielcr7/vms-database.git#v0.3.0
+  context: https://github.com/macielcr7/vms-database.git#v0.4.0
 
 services:
   mysql:

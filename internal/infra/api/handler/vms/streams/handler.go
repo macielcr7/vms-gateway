@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/macielcr7/vms-gateway/internal/application/service/system/videoperformance"
 	vmsops "github.com/macielcr7/vms-gateway/internal/application/usecase/vms-ops"
 	cameraentity "github.com/macielcr7/vms-gateway/internal/domain/entity/catalog/camera"
 	livestreamsessionrepo "github.com/macielcr7/vms-gateway/internal/domain/repository/vms/live_stream_session"
@@ -61,6 +62,7 @@ type stopStreamSessionsBatchRequestDTO struct {
 }
 
 func (h Handler) GetV1VmsStreams(c *gin.Context, params openapi.GetV1VmsStreamsParams) {
+	c.Header("Cache-Control", "private, no-store")
 	h.ctx.ServeAuthJSON(c, "gateway.streams.list", "live.manage", func(r *http.Request) (int, any, *middleware.HTTPError) {
 		p, httpErr := shared.PaginationFromParams(params.Page, params.PerPage, nil, nil, nil)
 		if httpErr != nil {
@@ -93,9 +95,19 @@ func (h Handler) GetV1VmsStreams(c *gin.Context, params openapi.GetV1VmsStreamsP
 			return 0, nil, middleware.MapError(err)
 		}
 
+		// Read the cache only after the authorized, condominium-scoped page
+		// has been loaded. Never attach current counts to historical listings.
+		var playback videoperformance.Playback
+		if filter.OnlyActive && len(items) > 0 && h.ctx.Deps.VideoPlayback != nil {
+			playback = h.ctx.Deps.VideoPlayback()
+		}
 		out := make([]openapi.LiveStreamSession, 0, len(items))
 		for _, item := range items {
-			out = append(out, h.mapOpenAPILiveStreamSession(r, item))
+			session := h.mapOpenAPILiveStreamSession(r, item)
+			if filter.OnlyActive {
+				session.Playback = mapCameraPlayback(playback, item)
+			}
+			out = append(out, session)
 		}
 
 		return http.StatusOK, openapi.LiveStreamSessionListResponse{

@@ -605,6 +605,83 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
 
+  /v1/system/video-reception:
+    post:
+      summary: Report recent WebRTC receiver windows for the signed-in user's live sessions
+      description: Requires live.manage. Each session may occur once per batch. Stale or overlapping windows cannot advance alert streaks.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VideoReceptionBatch'
+      responses:
+        '200':
+          description: Number of windows committed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoReceptionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    get:
+      summary: Get hourly WebRTC receiver totals by profile for a camera
+      description: Requires alerts.read. Hours use UTC and include the current partial hour.
+      parameters:
+        - in: query
+          name: camera_id
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+        - in: query
+          name: days
+          required: true
+          schema: {type: integer, enum: [1, 7, 30]}
+      responses:
+        '200':
+          description: Observed hours only. An empty series is not proof of recovery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoReceptionHistoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /v1/system/video-performance:
+    get:
+      summary: Get recent video performance for the configured Engine
+      description: Requires dashboard.read. Process-wide measurements are withheld from condominium-scoped accounts.
+      responses:
+        '200':
+          description: Shared, bounded history. The request never starts a live or contacts an Engine directly.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoPerformanceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /v1/system/dashboard-summary:
     get:
       summary: Get operational dashboard summary
@@ -5328,6 +5405,119 @@ components:
         cameras_by_status:
           $ref: '#/components/schemas/SystemDeviceStatusCounts'
 
+    VideoPerformanceSample:
+      type: object
+      required: [observed_at, uptime_seconds, live_streams, awaiting_first_sample, quality_failures_total, batched_writes_total, drops_total, send_failures_total, preconfig_drops_total, buffer_bytes, trim_enabled, trim_released_total, trim_unchanged_total, trim_unsupported_total, trim_last_duration_seconds]
+      properties:
+        observed_at: {type: string, format: date-time}
+        uptime_seconds: {type: number, format: double, minimum: 0}
+        live_streams: {type: integer, minimum: 0, x-go-type: uint64}
+        awaiting_first_sample: {type: integer, minimum: 0, x-go-type: uint64}
+        quality_failures_total: {type: integer, minimum: 0, x-go-type: uint64, description: "Falhas ao publicar medições de vídeo."}
+        batched_writes_total: {type: integer, minimum: 0, x-go-type: uint64}
+        drops_total: {type: integer, minimum: 0, x-go-type: uint64}
+        send_failures_total: {type: integer, minimum: 0, x-go-type: uint64, description: "Unidades descartadas por falha no envio."}
+        preconfig_drops_total: {type: integer, minimum: 0, x-go-type: uint64, description: "Unidades descartadas antes da configuração do fluxo."}
+        buffer_bytes: {type: integer, minimum: 0, x-go-type: uint64}
+        trim_enabled: {type: boolean}
+        trim_released_total: {type: integer, minimum: 0, x-go-type: uint64}
+        trim_unchanged_total: {type: integer, minimum: 0, x-go-type: uint64}
+        trim_unsupported_total: {type: integer, minimum: 0, x-go-type: uint64}
+        trim_last_duration_seconds: {type: number, format: double, minimum: 0}
+
+    VideoPlayback:
+      type: object
+      description: Aggregate playback connections at the configured source, not distinct people. Restricted accounts never receive global counts.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready, partial, disabled, unavailable, scoped]
+          description: Partial indicates a lower bound when some players cannot be classified.
+        source: {type: string, enum: [go2rtc]}
+        connections: {type: integer, minimum: 0, x-go-type: uint64}
+        observed_at: {type: string, format: date-time}
+    VideoPerformance:
+      type: object
+      required: [status, samples]
+      properties:
+        playback:
+          $ref: '#/components/schemas/VideoPlayback'
+        status:
+          type: string
+          enum: [ready, unavailable, disabled, scoped]
+          description: Ready indicates recent Engine data. Unavailable can retain the last samples. Scoped accounts cannot see process-wide data.
+        samples:
+          type: array
+          maxItems: 90
+          description: Chronological Engine measurements for up to 15 minutes. Totals are cumulative since Engine startup.
+          items:
+            $ref: '#/components/schemas/VideoPerformanceSample'
+
+    VideoReceptionSample:
+      type: object
+      additionalProperties: false
+      required: [session_id, camera_id, profile, received, lost, duration_ms, observed_at]
+      properties:
+        session_id: {type: integer, format: int64, minimum: 1}
+        camera_id: {type: integer, format: int64, minimum: 1}
+        profile: {type: string, enum: [main, sub]}
+        received: {type: integer, minimum: 0, maximum: 1000000, x-go-type: uint32}
+        lost: {type: integer, minimum: 0, maximum: 1000000, x-go-type: uint32}
+        duration_ms: {type: integer, minimum: 4000, maximum: 20000, x-go-type: uint32}
+        observed_at: {type: string, format: date-time}
+    VideoReceptionBatch:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/VideoReceptionSample'
+    VideoReceptionResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [accepted]
+          properties:
+            accepted: {type: integer, minimum: 0, maximum: 64, x-go-type: uint32}
+    VideoReceptionHour:
+      type: object
+      required: [hour_start, profile, windows, received, lost, loss_windows, last_observed_at]
+      properties:
+        hour_start: {type: string, format: date-time}
+        profile: {type: string, enum: [main, sub]}
+        windows: {type: integer, minimum: 0, x-go-type: uint64}
+        received: {type: integer, minimum: 0, x-go-type: uint64}
+        lost: {type: integer, minimum: 0, x-go-type: uint64}
+        loss_windows: {type: integer, minimum: 0, x-go-type: uint64}
+        last_observed_at: {type: string, format: date-time}
+    VideoReceptionHistoryResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [items, alert_open]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/VideoReceptionHour'
+            alert_open: {type: boolean}
+
+    VideoPerformanceResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/VideoPerformance'
+
     SystemDashboardSummaryResponse:
       type: object
       required: [data]
@@ -7016,6 +7206,9 @@ components:
     DvrUpdateRequest:
       type: object
       properties:
+        clear_condominium:
+          type: boolean
+          description: Remove explicitamente o vínculo de um DVR sem histórico. Incompatível com condominium_id. Omitir ambos mantém o vínculo atual.
         name:
           type: string
           minLength: 1
@@ -8496,10 +8689,34 @@ components:
           format: int64
           minimum: 1
 
+    LiveCameraPlayback:
+      type: object
+      description: Conexões observadas na câmera inteira, incluindo outros players. Dados parciais só informam um limite inferior positivo.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready, partial, unavailable]
+        connections:
+          type: integer
+          minimum: 0
+          x-go-type: uint64
+        observed_at:
+          type: string
+          format: date-time
+        without_viewers_since:
+          type: string
+          format: date-time
+          description: Primeira leitura consecutiva completa sem conexões de reprodução da câmera.
     LiveStreamSession:
       type: object
       required: [session_id, dvr_id, camera_id, expires_at]
       properties:
+        playback:
+          $ref: '#/components/schemas/LiveCameraPlayback'
+        created_at:
+          type: string
+          format: date-time
         session_id:
           type: integer
           format: int64

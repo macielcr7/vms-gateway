@@ -5,6 +5,8 @@ import (
 
 	appinterfaces "github.com/macielcr7/vms-gateway/internal/application/port/interfaces"
 	routingservice "github.com/macielcr7/vms-gateway/internal/application/service/routing"
+	"github.com/macielcr7/vms-gateway/internal/application/service/system/videoperformance"
+	"github.com/macielcr7/vms-gateway/internal/application/service/system/videoreception"
 	authuc "github.com/macielcr7/vms-gateway/internal/application/usecase/auth"
 	cataloguc "github.com/macielcr7/vms-gateway/internal/application/usecase/catalog"
 	iamuc "github.com/macielcr7/vms-gateway/internal/application/usecase/iam"
@@ -17,11 +19,14 @@ import (
 )
 
 type Dependencies struct {
-	AuthUC    authuc.Usecase
-	CatalogUC cataloguc.Usecase
-	IamUC     iamuc.Usecase
-	SystemUC  systemuc.Usecase
-	VmsUC     vmsopsuc.Usecase
+	VideoPerformance func() videoperformance.Snapshot
+	VideoPlayback    func() videoperformance.Playback
+	VideoReception   videoreception.Service
+	AuthUC           authuc.Usecase
+	CatalogUC        cataloguc.Usecase
+	IamUC            iamuc.Usecase
+	SystemUC         systemuc.Usecase
+	VmsUC            vmsopsuc.Usecase
 
 	TokenVerifier                 appinterfaces.AccessTokenVerifier
 	SSOProvider                   appinterfaces.SSOProvider

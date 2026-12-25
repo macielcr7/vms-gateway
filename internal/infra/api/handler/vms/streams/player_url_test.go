@@ -87,7 +87,11 @@ func TestHandler_mapOpenAPILiveStreamSession_ExposesLegacyAndCustomPlayerURLs(t 
 	}
 	req := httptest.NewRequest(http.MethodGet, "https://api.example.test/v1/vms/streams/55", nil)
 
+	session.CreatedAt = time.Now().UTC().Add(-time.Minute)
 	out := h.mapOpenAPILiveStreamSession(req, session)
+	if out.CreatedAt == nil || !out.CreatedAt.Equal(session.CreatedAt) {
+		t.Fatalf("unexpected live start: %v", out.CreatedAt)
+	}
 	if out.PlayerKind == nil || *out.PlayerKind != "go2rtc" {
 		t.Fatalf("expected go2rtc player_kind, got %v", out.PlayerKind)
 	}
@@ -104,9 +108,9 @@ func TestHandler_mapOpenAPILiveStreamSession_ExposesLegacyAndCustomPlayerURLs(t 
 
 func TestHandler_mapOpenAPILiveStreamSession_ExposesMjpegPlayerWhenGatewayOutputModeIsMjpeg(t *testing.T) {
 	ginCtx := handlershared.NewContext(config.Config{
-		EngineLiveOutputMode:           "mjpeg",
-		LiveStreamPlayerURLSecret:      "player-secret",
-		LiveStreamPlayerURLTTLSeconds:  300,
+		EngineLiveOutputMode:          "mjpeg",
+		LiveStreamPlayerURLSecret:     "player-secret",
+		LiveStreamPlayerURLTTLSeconds: 300,
 	}, handlershared.Dependencies{})
 	h := New(ginCtx)
 
